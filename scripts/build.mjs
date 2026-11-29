@@ -224,7 +224,7 @@ function progressOf(list) {
 }
 
 // ---------- layout ----------
-const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 9v9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="currentColor"/></svg>`;
+const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M22.6 9.4A9.4 9.4 0 1 0 25.4 16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="16" r="2" fill="currentColor"/><path d="M24.7 7.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z" fill="#f2b632"/></svg>`;
 
 function layout({ title, description, pathname, body, wide = false, math = false, type = 'website', jsonld = null, og = 'home', noindex = false }) {
   const full = title === SITE.name ? SITE.name : `${title} · ${SITE.name}`;

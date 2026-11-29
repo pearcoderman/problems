@@ -67,7 +67,7 @@ export function renderCard({ kicker = '', title, summary = '', pills = [], foot 
   ${titleSvg}
   ${sumSvg}
   <line x1="80" y1="530" x2="1120" y2="530" stroke="hsl(${hue} 30% 82%)" stroke-width="2"/>
-  <g transform="translate(80 553)"><circle cx="18" cy="18" r="15" fill="none" stroke="#2f5bd3" stroke-width="3"/><path d="M18 10v10" stroke="#2f5bd3" stroke-width="3" stroke-linecap="round"/><circle cx="18" cy="26" r="2" fill="#2f5bd3"/></g>
+  <g transform="translate(78 551) scale(1.25)"><path d="M22.6 9.4A9.4 9.4 0 1 0 25.4 16" fill="none" stroke="#2f5bd3" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="16" r="2" fill="#2f5bd3"/><path d="M24.7 7.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z" fill="#f2b632"/></g>
   <text x="128" y="581" font-family="Source Serif 4" font-weight="600" font-size="30" fill="#1b1a17">${esc(siteName)}</text>
   <text x="1120" y="581" text-anchor="end" font-family="Source Sans 3" font-size="25" fill="#77736a">${esc(foot || siteHost)}</text>
 </svg>`;

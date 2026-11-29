@@ -73,7 +73,7 @@ code { font: 0.9em var(--mono); }
 .top { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 5; }
 .top-in { max-width: 1200px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; font-family: var(--serif); font-weight: 600; font-size: 1.15rem; }
-.brand svg { width: 24px; height: 24px; color: var(--accent); }
+.brand svg { width: 26px; height: 26px; color: var(--accent); }
 .nav { display: flex; gap: 2px; flex-wrap: wrap; margin: 0 -8px; }
 .nav a { color: var(--ink-2); text-decoration: none; padding: 6px 8px; border-radius: 8px; font-size: 0.95rem; }
 .nav a:hover { background: var(--track); }

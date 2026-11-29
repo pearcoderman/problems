@@ -1,1 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2f5bd3"/><circle cx="16" cy="16" r="10" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M16 10.5v7" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="21.5" r="1.6" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a2366"/>
+      <stop offset="0.55" stop-color="#3a2f9e"/>
+      <stop offset="1" stop-color="#6b3fd0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#8fa8ff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#8fa8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="spark" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6d6"/>
+      <stop offset="0.35" stop-color="#ffd166" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#ffb43d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <circle cx="512" cy="512" r="420" fill="url(#glow)"/>
+  <ellipse cx="512" cy="512" rx="400" ry="150" fill="none" stroke="#c9d4ff" stroke-opacity="0.22" stroke-width="10" transform="rotate(-24 512 512)"/>
+  <g fill="#e8edff">
+    <circle cx="214" cy="270" r="13" opacity="0.8"/>
+    <circle cx="820" cy="760" r="16" opacity="0.75"/>
+    <circle cx="252" cy="790" r="10" opacity="0.6"/>
+    <circle cx="160" cy="560" r="7" opacity="0.5"/>
+    <circle cx="868" cy="430" r="8" opacity="0.5"/>
+  </g>
+  <!-- the open ring: an unfinished circle -->
+  <path d="M 724.1 299.9 A 300 300 0 1 0 812 512" fill="none" stroke="#ffffff" stroke-width="72" stroke-linecap="round"/>
+  <circle cx="512" cy="512" r="52" fill="#ffffff"/>
+  <!-- the missing piece -->
+  <circle cx="790" cy="390" r="150" fill="url(#spark)"/>
+  <path d="M790 300 L812 368 L880 390 L812 412 L790 480 L768 412 L700 390 L768 368 Z" fill="#fff3c4"/>
+</svg>
