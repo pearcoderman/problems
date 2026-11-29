@@ -1,0 +1,10 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.pearcoderman/open-problems",
+  "title": "Open Problems",
+  "description": "Browse hundreds of unsolved problems across the sciences and humanities, read one in full (with its formal Lean statement if any), read attempts, and get the rules for submitting your own as a pull request. Read-only.",
+  "version": "1.0.0",
+  "websiteUrl": "https://www.yuzool.com/problems/",
+  "repository": { "url": "https://github.com/pearcoderman/problems", "source": "github" },
+  "remotes": [{ "type": "streamable-http", "url": "https://www.yuzool.com/mcp/open-problems" }]
+}

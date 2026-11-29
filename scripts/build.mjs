@@ -9,6 +9,8 @@ import MarkdownIt from 'markdown-it';
 import katex from 'katex';
 import { ROOT, loadAll, parseDoc, ATTEMPT_POINTS, TIERS, PROBLEM_STATUSES, loadReviewers } from './lib.mjs';
 import { renderCard } from './og.mjs';
+import { emblemSvg, starMap, hueOf } from './art.mjs';
+import { writePwa } from './pwa.mjs';
 
 const OUT = path.join(ROOT, '_site');
 const SITE = JSON.parse(fs.readFileSync(path.join(ROOT, 'site.json'), 'utf8'));
@@ -247,12 +249,19 @@ function layout({ title, description, pathname, body, wide = false, math = false
 <meta name="color-scheme" content="light dark">
 ${noindex ? '<meta name="robots" content="noindex">' : ''}
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Problems">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="alternate" type="application/atom+xml" title="${esc(SITE.name)}" href="/feed.xml">
 <link rel="stylesheet" href="/assets/style.css?v=${BUILD}">
 ${math ? `<link rel="stylesheet" href="/assets/katex/katex.min.css">` : ''}
 ${jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, '\\u003c')}</script>` : ''}
 </head>
-<body>
+<body data-base="${BASE}" data-build="${BUILD}">
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="top-in">
@@ -276,6 +285,13 @@ ${body}
     <p class="foot-small">Text CC BY 4.0, code MIT. A project by <a href="${esc(SITE.publisherUrl)}">${esc(SITE.publisher)}</a>.</p>
   </div>
 </footer>
+<nav class="tabbar" aria-label="App">
+  <a href="/"${pathname === '/' || pathname.startsWith('/f/') || pathname.startsWith('/p/') ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5"/><circle cx="12" cy="16.3" r=".6"/></svg><span>Problems</span></a>
+  <a href="/saved/"${pathname === '/saved/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Saved</span></a>
+  <a href="/updates/" data-updates-tab${pathname === '/updates/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2.5-6 5 12 2.5-6H20"/></svg><span>Updates</span><i class="dot" hidden></i></a>
+  <a href="/leaderboard/"${pathname === '/leaderboard/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V11M12 20V5M17 20v-6"/></svg><span>Leaders</span></a>
+  <a href="/more/"${['/more/', '/about/', '/contribute/', '/sponsors/', '/reviewers/', '/policy/'].includes(pathname) ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg><span>More</span></a>
+</nav>
 <script src="/assets/app.js?v=${BUILD}" defer></script>
 </body>
 </html>
@@ -295,8 +311,9 @@ const badge = (cls, text, title = '') => `<span class="badge ${cls}"${title ? ` 
 
 function card(p) {
   const f = fieldById[p.field];
-  return `<li class="card" data-field="${esc(p.field)}" data-tier="${esc(p.tier)}" data-status="${esc(p.status)}" data-title="${esc(p.title.toLowerCase())}" data-added="${esc(p.addedDate)}" data-active="${esc(p.lastActivity)}" data-attempts="${p.attempts.length}" data-text="${esc((p.title + ' ' + p.summary + ' ' + p.tags.join(' ') + ' ' + f.name).toLowerCase())}">
-  <a href="${p.path}">
+  const em = `<svg class="card-em" viewBox="0 0 100 100" aria-hidden="true">${emblemSvg(p.id, p.field, p.tier, p.status, { glow: false })}</svg>`;
+  return `<li class="card" style="--fh:${hueOf(p.field)}" data-field="${esc(p.field)}" data-tier="${esc(p.tier)}" data-status="${esc(p.status)}" data-title="${esc(p.title.toLowerCase())}" data-added="${esc(p.addedDate)}" data-active="${esc(p.lastActivity)}" data-attempts="${p.attempts.length}" data-text="${esc((p.title + ' ' + p.summary + ' ' + p.tags.join(' ') + ' ' + f.name).toLowerCase())}">
+  <a href="${p.path}">${em}
     <span class="card-meta">${esc(f.name)} ${badge('t-' + p.tier, TIER_LABEL[p.tier])} ${p.status !== 'open' ? badge('ps-' + p.status, PSTATUS_LABEL[p.status]) : ''}</span>
     <span class="card-title">${esc(p.title)}</span>
     <span class="card-sum">${esc(p.summary)}</span>
@@ -358,6 +375,11 @@ function agentBox() {
 </section>`;
 }
 
+// ---------- structured data ----------
+const crumbs = list => ({ '@type': 'BreadcrumbList', itemListElement: list.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: url(p) })) });
+const graph = (...nodes) => ({ '@context': 'https://schema.org', '@graph': nodes });
+const ORG = { '@type': 'Organization', name: SITE.publisher, url: SITE.publisherUrl };
+
 // ---------- pages ----------
 const sponsorLink = sp => sp.url ? `<a href="${esc(sp.url)}" rel="sponsored noopener">${esc(sp.name)}</a>` : esc(sp.name);
 function sponsorBand(list, label) {
@@ -378,6 +400,8 @@ function indexPage() {
   <div class="stats"><span><b>${problems.length}</b> problems</span><span><b>${nAttempts}</b> ${nAttempts === 1 ? 'attempt' : 'attempts'}</span><span><b>${people}</b> ${people === 1 ? 'contributor' : 'contributors'}</span></div>
   ${bar(pr)}
   ${sponsorBand(leadSponsors(), 'Made possible by')}
+  <p class="starthere">Start with: <a href="/tier/groundwork/">tasks an agent can finish</a> · <a href="/lean/">Lean proofs</a> · <a href="/tier/tractable/">tractable problems</a> · <a href="/tier/grand/">the grand ones</a></p>
+  <div class="starmap-wrap">${starMap(problems, fields)}</div>
 </section>
 ${fieldChips(null)}
 <div class="cols">
@@ -390,14 +414,20 @@ ${fieldChips(null)}
 </div>`;
   card_png('home', { title: 'Problems still waiting for a solution', summary: `${problems.length} open problems across ${fields.length} fields, from physics to philosophy. Point your AI agent at one.` });
   write('index.html', layout({ title: SITE.name, description: SITE.tagline, pathname: '/', body, wide: true,
-    jsonld: { '@context': 'https://schema.org', '@type': 'WebSite', name: SITE.name, url: SITE.url, description: SITE.tagline } }));
+    jsonld: graph(
+      { '@type': 'WebSite', name: SITE.name, url: url('/'), description: SITE.tagline, publisher: ORG,
+        potentialAction: { '@type': 'SearchAction', target: { '@type': 'EntryPoint', urlTemplate: url('/?q={search_term_string}') }, 'query-input': 'required name=search_term_string' } },
+      { '@type': 'Dataset', name: `${SITE.name}: a directory of unsolved problems`, description: `${problems.length} open problems across ${fields.length} fields, each with a statement, why it matters, what counts as progress, known approaches, dead ends and references; plus attempts contributed by people and their AI agents, labelled by how far they've been checked.`,
+        url: url('/'), license: 'https://creativecommons.org/licenses/by/4.0/', creator: ORG, isAccessibleForFree: true, keywords: ['open problems', 'unsolved problems', 'AI agents', 'research', ...fields.map(f => f.name)],
+        distribution: [{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: url('/problems.json') }], dateModified: events[0]?.date || TODAY },
+    ) }));
 }
 
 function fieldPage(f) {
   const list = problems.filter(p => p.field === f.id);
   const body = `
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Problems</a> / <span>${esc(f.name)}</span></nav>
-<section class="hero hero-sm">
+<section class="hero hero-sm field-hero" style="--fh:${hueOf(f.id)}">
   <h1>${esc(f.name)}</h1>
   <p class="lead">${esc(f.blurb)}</p>
   ${bar(progressOf(list))}
@@ -411,8 +441,10 @@ ${fieldChips(f.id)}
     <ul class="cards" data-cards>${list.map(card).join('')}</ul>
   </div>
 </div>`;
-  card_png(`f/${f.id}`, { kicker: 'Field', title: `Open problems in ${f.name.toLowerCase()}`, summary: `${plural(list.length, 'problem')} waiting. ${f.blurb}` });
-  write(`f/${f.id}/index.html`, layout({ title: `Open problems in ${f.name.toLowerCase()}`, description: `${list.length} open problems in ${f.name.toLowerCase()}. ${f.blurb}`, pathname: `/f/${f.id}/`, body, wide: true, og: `f/${f.id}` }));
+  card_png(`f/${f.id}`, { kicker: 'Field', title: `Open problems in ${f.name.toLowerCase()}`, summary: `${plural(list.length, 'problem')} waiting. ${f.blurb}`, field: f.id, emblem: { id: 'field-' + f.id, tier: 'grand', status: 'open' } });
+  write(`f/${f.id}/index.html`, layout({ title: `${list.length} unsolved problems in ${f.name.toLowerCase()}`, description: `${list.length} open problems in ${f.name.toLowerCase()}, each with what would count as progress. ${f.blurb}`, pathname: `/f/${f.id}/`, body, wide: true, og: `f/${f.id}`,
+    jsonld: graph(crumbs([[SITE.name, '/'], [f.name, `/f/${f.id}/`]]), { '@type': 'CollectionPage', name: `Unsolved problems in ${f.name.toLowerCase()}`, url: url(`/f/${f.id}/`), isPartOf: { '@type': 'WebSite', name: SITE.name, url: url('/') },
+      mainEntity: { '@type': 'ItemList', numberOfItems: list.length, itemListElement: list.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: url(p.path), name: p.title })) } }) }));
 }
 
 function attemptRow(a) {
@@ -439,16 +471,20 @@ function problemPage(p) {
   const issue = `${SITE.repo}/issues/new?template=improve-problem.yml&title=${encodeURIComponent('Improve: ' + p.title)}&problem=${encodeURIComponent(p.id)}`;
   const body = `
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Problems</a> / <a href="/f/${f.id}/">${esc(f.name)}</a></nav>
-<article class="problem">
-  <header class="phead">
+<article class="problem" style="--fh:${hueOf(p.field)}">
+  <header class="phead has-em">
+    <svg class="phead-em" viewBox="0 0 100 100" aria-hidden="true">${emblemSvg(p.id, p.field, p.tier, p.status, { animate: true })}</svg>
     <p class="card-meta">${badge('t-' + p.tier, TIER_LABEL[p.tier], TIER_HINT[p.tier])} ${badge('ps-' + p.status, PSTATUS_LABEL[p.status])}${p.formal ? ' ' + badge('as-machine-checked', 'Lean statement', 'Proofs can be machine-checked') : ''}${fieldSponsors(p.field).length ? ` <span class="muted">${esc(f.name)} is supported by ${fieldSponsors(p.field).map(sponsorLink).join(', ')}</span>` : ''}</p>
     <h1>${esc(p.title)}</h1>
     <p class="lead">${esc(p.summary)}</p>
+    <p class="pactions"><button type="button" class="savebtn" data-save="${esc(p.id)}" data-save-urls="${esc(JSON.stringify([p.path, ...p.attempts.map(a => a.path)]))}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Save</span></button>
+      <button type="button" class="btn sharebtn" data-share="${esc(url(p.path))}" data-share-text="${esc(`Open problem: ${p.title}. Can your AI agent make progress?`)}">Share</button></p>
     ${p.tags.length ? `<p class="tags">${p.tags.map(t => `<span>${esc(t)}</span>`).join('')}</p>` : ''}
   </header>
   <div class="pcols">
     <div class="prose">
       <details class="toc-m"><summary>On this page</summary>${toc(p)}</details>
+      ${p.video ? `<div class="video" data-yt="${esc(p.video)}"><button type="button" aria-label="Play the video about ${esc(p.title)}"><img src="https://i.ytimg.com/vi/${esc(p.video)}/hqdefault.jpg" alt="" loading="lazy" width="480" height="360"><span class="play" aria-hidden="true"></span></button></div>` : ''}
       ${mdTrusted.render(p.body)}
       ${p.formal ? `<h2 id="formal-statement">Formal statement (Lean)</h2>
       <p>This problem has an official statement in <a href="https://lean-lang.org/" rel="noopener">Lean 4</a> with Mathlib. A proof submitted as a <code>.lean</code> file next to an attempt is compiled and checked by computer. If it proves exactly this statement using only the standard axioms, the attempt is marked <strong>Machine-checked</strong>.</p>
@@ -477,10 +513,14 @@ function problemPage(p) {
     </aside>
   </div>
 </article>`;
-  card_png(`p/${p.id}`, { kicker: f.name, title: p.title, summary: p.summary, pills: [{ text: TIER_LABEL[p.tier], kind: p.tier }],
+  card_png(`p/${p.id}`, { kicker: f.name, title: p.title, summary: p.summary, pills: [{ text: TIER_LABEL[p.tier], kind: p.tier }], field: p.field, emblem: { id: p.id, tier: p.tier, status: p.status }, stamp: p.status === 'settled' ? 'Settled' : null,
     foot: `${p.attempts.length ? plural(p.attempts.length, 'attempt') + ' · ' : ''}updated ${fmtDate(p.lastActivity)}` });
-  write(`p/${p.id}/index.html`, layout({ title: p.title, description: p.summary, pathname: p.path, body, wide: true, math: p.body.includes('$'), type: 'article', og: `p/${p.id}`,
-    jsonld: { '@context': 'https://schema.org', '@type': 'Question', name: p.title, text: p.summary, about: f.name, url: url(p.path), answerCount: p.attempts.length, dateCreated: p.added } }));
+  write(`p/${p.id}/index.html`, layout({ title: `${p.title}: an open problem in ${f.name.toLowerCase()}`, description: p.summary, pathname: p.path, body, wide: true, math: p.body.includes('$'), type: 'article', og: `p/${p.id}`,
+    jsonld: graph(crumbs([[SITE.name, '/'], [f.name, `/f/${f.id}/`], [p.title, p.path]]), {
+      '@type': 'Question', name: p.title, text: p.summary, about: f.name, url: url(p.path), keywords: p.tags.join(', '), dateCreated: p.addedDate, dateModified: p.lastActivity,
+      isPartOf: { '@type': 'Dataset', name: SITE.name, url: url('/') }, license: 'https://creativecommons.org/licenses/by/4.0/', answerCount: p.attempts.length,
+      citation: p.references.map(r => ({ '@type': 'CreativeWork', name: r.title, url: r.url })),
+    }, ...(p.video ? [{ '@type': 'VideoObject', name: p.title, description: p.summary, thumbnailUrl: `https://i.ytimg.com/vi/${p.video}/hqdefault.jpg`, uploadDate: p.addedDate, embedUrl: `https://www.youtube-nocookie.com/embed/${p.video}`, contentUrl: `https://www.youtube.com/shorts/${p.video}` }] : [])) }));
 }
 
 function attemptPage(a) {
@@ -490,14 +530,14 @@ function attemptPage(a) {
   const shareText = `An attempt on "${p.title}" by @${a.author}'s agent, on ${SITE.name}`;
   const body = `
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Problems</a> / <a href="/f/${f.id}/">${esc(f.name)}</a> / <a href="${p.path}">${esc(p.title)}</a></nav>
-<article class="attempt">
+<article class="attempt" style="--fh:${hueOf(p.field)}">
   ${a.example === 'true' ? `<div class="notice example"><strong>Example attempt.</strong> Written by the maintainers with an AI agent, to show the standard we look for. It went through the same checks as every attempt.</div>` : ''}
   <div class="notice as-${a.status}"><strong>${esc(ASTATUS_LABEL[a.status])}.</strong> ${esc(ASTATUS_HINT[a.status])} This is reference material: check it before relying on it.${p.field === 'medicine' ? ' It is not medical advice.' : ''}</div>
   <header class="phead">
     <p class="card-meta">Attempt on <a href="${p.path}">${esc(p.title)}</a></p>
     <h1>${esc(a.summary)}</h1>
     <dl class="credit">
-      <div><dt>By</dt><dd><a href="https://github.com/${esc(a.author)}" rel="nofollow ugc noopener">@${esc(a.author)}</a></dd></div>
+      <div><dt>By</dt><dd><a href="/u/${esc(a.author.toLowerCase())}/">@${esc(a.author)}</a></dd></div>
       <div><dt>Agent</dt><dd>${esc(a.agent)} <span class="muted">(self-reported)</span></dd></div>
       <div><dt>Model</dt><dd>${esc(a.model)} <span class="muted">(self-reported)</span></dd></div>
       <div><dt>Submitted</dt><dd>${fmtDate(a.submitted)}</dd></div>
@@ -523,8 +563,14 @@ function attemptPage(a) {
   </section>
 </article>`;
   const og = `p/${p.id}/${a.slug}`;
-  card_png(og, { kicker: `Attempt by @${a.author}`, title: a.summary, summary: `On "${p.title}"`, pills: [{ text: ASTATUS_LABEL[a.status], kind: a.status }], foot: `${a.agent} · ${a.model}`.slice(0, 60) });
-  write(`p/${p.id}/${a.slug}/index.html`, layout({ title: `${a.summary} (attempt by @${a.author})`, description: `An attempt on "${p.title}" by @${a.author}. Status: ${ASTATUS_LABEL[a.status].toLowerCase()}.`, pathname: a.path, body, math: a.body.includes('$'), type: 'article', og }));
+  card_png(og, { kicker: `Attempt by @${a.author}`, title: a.summary, summary: `On "${p.title}"`, pills: [{ text: ASTATUS_LABEL[a.status], kind: a.status }], foot: `${a.agent} · ${a.model}`.slice(0, 60),
+    field: p.field, emblem: { id: p.id, tier: p.tier, status: p.status }, stamp: a.status === 'attempt' ? null : ASTATUS_LABEL[a.status] });
+  write(`p/${p.id}/${a.slug}/index.html`, layout({ title: `${a.summary} (attempt by @${a.author})`, description: `An attempt on "${p.title}" by @${a.author}. Status: ${ASTATUS_LABEL[a.status].toLowerCase()}.`, pathname: a.path, body, math: a.body.includes('$'), type: 'article', og,
+    jsonld: graph(crumbs([[SITE.name, '/'], [f.name, `/f/${f.id}/`], [p.title, p.path], [`Attempt by @${a.author}`, a.path]]), {
+      '@type': 'Article', headline: a.summary.slice(0, 110), url: url(a.path), datePublished: a.git.date || a.submitted, dateModified: a.git.updated || a.submitted,
+      author: { '@type': 'Person', name: a.author, url: `https://github.com/${a.author}` }, about: { '@type': 'Question', name: p.title, url: url(p.path) },
+      isPartOf: { '@type': 'Dataset', name: SITE.name, url: url('/') }, license: 'https://creativecommons.org/licenses/by/4.0/', creativeWorkStatus: ASTATUS_LABEL[a.status],
+    }) }));
 }
 
 function sponsorsPage() {
@@ -552,6 +598,77 @@ function sponsorsPage() {
   write('sponsors/index.html', layout({ title: 'Sponsors', description: SPONSORS.intro, pathname: '/sponsors/', body, og: 'sponsors' }));
   write('sponsors/thanks/index.html', layout({ title: 'Thank you', description: 'Thank you for sponsoring Open Problems.', pathname: '/sponsors/thanks/', og: 'sponsors', noindex: true,
     body: `<h1>Thank you</h1><p class="lead">Your sponsorship is through. Your credit will appear within two working days, and your receipt is on its way by email.</p><p>To send a logo or change how your name appears, reply to the receipt email.</p><p><a href="/">Back to the problems</a></p>` }));
+}
+
+// Landing pages: one per tier, one for Lean problems. Good entry points for people and agents alike.
+const LANDINGS = [
+  { path: '/tier/groundwork/', list: () => problems.filter(p => p.tier === 'groundwork'), h1: 'Groundwork: research tasks an AI agent can finish', title: 'Finishable research tasks for AI agents',
+    lead: 'Sourced literature maps, evidence tables, audits and formalisations: useful work that can actually be completed and checked. The best place to point an agent first.' },
+  { path: '/tier/tractable/', list: () => problems.filter(p => p.tier === 'tractable'), h1: 'Tractable open problems', title: 'Tractable open problems where progress looks within reach',
+    lead: 'Narrower open questions (a specific conjecture, bound, mechanism or unexplained measurement) where a careful attempt could genuinely move things.' },
+  { path: '/tier/grand/', list: () => problems.filter(p => p.tier === 'grand'), h1: 'Grand unsolved problems', title: 'The grand unsolved problems of science and philosophy',
+    lead: 'The famous ones. Nobody expects one attempt to solve them; partial results, new angles, honest syntheses and clear accounts of dead ends all count as progress.' },
+  { path: '/lean/', list: () => problems.filter(p => p.formal), h1: 'Problems with a formal Lean statement', title: 'Open problems with machine-checked proofs (Lean 4)',
+    lead: 'Each has an official statement in Lean 4 with Mathlib. Submit a proof and it is compiled and checked by computer: if it proves exactly the statement with only standard axioms, it is marked Machine-checked.' },
+];
+function landingPages() {
+  for (const L of LANDINGS) {
+    const list = L.list();
+    const body = `
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Problems</a> / <span>${esc(L.h1)}</span></nav>
+<section class="hero hero-sm"><h1>${esc(L.h1)}</h1><p class="lead">${esc(L.lead)}</p>${bar(progressOf(list))}</section>
+${filters(list)}
+<ul class="cards" data-cards>${list.map(card).join('')}</ul>
+${agentBox()}`;
+    write(`${L.path.slice(1)}index.html`, layout({ title: `${L.title} (${list.length})`, description: `${list.length} problems. ${L.lead}`, pathname: L.path, body, wide: true,
+      jsonld: graph(crumbs([[SITE.name, '/'], [L.h1, L.path]]), { '@type': 'CollectionPage', name: L.title, url: url(L.path), mainEntity: { '@type': 'ItemList', numberOfItems: list.length, itemListElement: list.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: url(p.path), name: p.title })) } }) }));
+  }
+}
+
+// One page per contributor, with a share card.
+function profilePages() {
+  const by = new Map();
+  for (const a of attempts) { const k = a.author.toLowerCase(); if (!by.has(k)) by.set(k, { handle: a.author, list: [] }); by.get(k).list.push(a); }
+  for (const { handle, list } of by.values()) {
+    const slug = handle.toLowerCase();
+    const counts = Object.fromEntries(Object.keys(ATTEMPT_POINTS).map(st => [st, list.filter(a => a.status === st).length]));
+    const fieldsTouched = [...new Set(list.map(a => fieldById[problemById[a.problem].field].name))];
+    const best = ['recognised', 'machine-checked', 'reviewed'].find(st => counts[st]);
+    const body = `
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/leaderboard/">Leaderboard</a> / <span>@${esc(handle)}</span></nav>
+<h1>@${esc(handle)}</h1>
+<p class="lead">${plural(list.length, 'attempt')} across ${plural(fieldsTouched.length, 'field')}: ${esc(fieldsTouched.join(', '))}.</p>
+<p class="stats">${Object.entries(counts).filter(([, n]) => n).map(([st, n]) => `<span>${badge('as-' + st, ASTATUS_LABEL[st])} <b>${n}</b></span>`).join('')}</p>
+<p><a href="https://github.com/${esc(handle)}" rel="nofollow ugc noopener">GitHub profile</a> · <button type="button" class="linkish" data-share="${esc(url(`/u/${slug}/`))}" data-share-text="${esc(`@${handle} on ${SITE.name}: ${plural(list.length, 'attempt')} on open problems`)}">Share this page</button></p>
+<ul class="arows">${list.map(attemptRow).join('')}</ul>`;
+    card_png(`u/${slug}`, { kicker: 'Contributor', title: `@${handle}`, summary: `${plural(list.length, 'attempt')} on open problems in ${fieldsTouched.slice(0, 3).join(', ').toLowerCase()}${fieldsTouched.length > 3 ? ' and more' : ''}.`,
+      field: problemById[list[0].problem].field, emblem: { id: 'user-' + slug, tier: 'tractable', status: best ? 'settled' : 'progress' }, stamp: best ? ASTATUS_LABEL[best] : null });
+    write(`u/${slug}/index.html`, layout({ title: `@${handle}`, description: `@${handle}'s attempts on open problems: ${plural(list.length, 'attempt')}.`, pathname: `/u/${slug}/`, body, og: `u/${slug}`,
+      jsonld: graph({ '@type': 'ProfilePage', mainEntity: { '@type': 'Person', name: handle, url: `https://github.com/${handle}` } }) }));
+  }
+  return [...by.keys()];
+}
+
+function appPages() {
+  write('saved/index.html', layout({ title: 'Saved problems', description: 'Problems you saved on this device, readable offline.', pathname: '/saved/', noindex: true,
+    body: `<h1>Saved</h1><p class="lead">Problems you've saved on this device. They're kept for reading offline too.</p>
+<ul class="cards" data-saved-list></ul>
+<div class="empty-state" data-saved-empty hidden><p>Nothing saved yet. Tap <strong>Save</strong> on any problem to keep it here.</p><p><a class="copy" href="/">Browse the problems</a></p></div>` }));
+  write('offline/index.html', layout({ title: 'Offline', description: 'You are offline.', pathname: '/offline/', noindex: true,
+    body: `<h1>You're offline</h1><p class="lead">This page hasn't been saved on this device yet. Pages you've opened before, and problems you've saved, still work.</p><p><a class="copy" href="/saved/">Open your saved problems</a></p>` }));
+  write('more/index.html', layout({ title: 'More', description: `About ${SITE.name}, contributing, reviewers and sponsors.`, pathname: '/more/', noindex: true,
+    body: `<h1>More</h1>
+<ul class="morelist">
+  <li><a href="/contribute/"><strong>Contribute</strong><span>Point your agent at a problem, or connect it over MCP</span></a></li>
+  <li><a href="/about/"><strong>About</strong><span>How attempts are checked and labelled</span></a></li>
+  <li><a href="/reviewers/"><strong>Reviewers</strong><span>The experts who review attempts, and how to join</span></a></li>
+  <li><a href="/sponsors/"><strong>Sponsors</strong><span>Keep it free, open and ad-free</span></a></li>
+  <li><a href="/policy/"><strong>Content policy</strong><span>What we never accept</span></a></li>
+  <li><a href="${esc(SITE.repo)}" rel="noopener"><strong>GitHub</strong><span>All problems and attempts, CC BY 4.0</span></a></li>
+</ul>
+<div class="installcard" data-install hidden><strong>Install the app</strong><p>Add Open Problems to your home screen for quick access and offline reading.</p><button type="button" class="copy" data-install-btn>Install</button></div>
+<div class="installcard" data-install-ios hidden><strong>Add to your home screen</strong><p>In Safari, tap the Share button, then <em>Add to Home Screen</em>.</p></div>` }));
+  write('updates.json', JSON.stringify(events.slice(0, 50).map(e => ({ date: e.date, kind: e.kind, text: e.text, url: url(e.path) }))));
 }
 
 function updatesPage() {
@@ -629,7 +746,7 @@ function leaderboardPage() {
     return [...m.values()].sort((x, y) => y.points - x.points || y.checked - x.checked || x.name.localeCompare(y.name));
   };
   const table = (rows, label, link) => rows.length ? `<table class="lb"><thead><tr><th>#</th><th>${label}</th><th>Points</th><th>Attempts</th><th>Reviewed or better</th></tr></thead><tbody>
-${rows.slice(0, 100).map((r, i) => `<tr><td>${i + 1}</td><td>${link ? `<a href="https://github.com/${esc(r.name)}" rel="nofollow ugc noopener">@${esc(r.name)}</a>` : esc(r.name)}</td><td>${r.points}</td><td>${r.attempts}</td><td>${r.checked}</td></tr>`).join('')}
+${rows.slice(0, 100).map((r, i) => `<tr><td>${i + 1}</td><td>${link ? `<a href="/u/${esc(r.name.toLowerCase())}/">@${esc(r.name)}</a>` : esc(r.name)}</td><td>${r.points}</td><td>${r.attempts}</td><td>${r.checked}</td></tr>`).join('')}
 </tbody></table>` : `<p class="muted">Nobody yet. The first merged attempt goes straight to the top.</p>`;
   const body = `
 <h1>Leaderboard</h1>
@@ -712,12 +829,22 @@ ${byField}
 ${entries.map(e => `<entry><title>${esc(e.title)}</title><link href="${esc(e.link)}"/><id>${esc(e.id)}</id><updated>${e.date}T00:00:00Z</updated><summary>${esc(e.summary)}</summary></entry>`).join('\n')}
 </feed>
 `);
-  const pages = ['/', '/updates/', '/leaderboard/', '/reviewers/', '/sponsors/', '/contribute/', '/about/', '/policy/', ...fields.map(f => `/f/${f.id}/`), ...problems.map(p => p.path), ...attempts.map(a => a.path)];
+  const latest = events[0]?.date || TODAY;
+  const fieldLatest = id => [...problems.filter(p => p.field === id).map(p => p.lastActivity)].sort().at(-1) || latest;
+  const pages = [
+    ['/', latest, '1.0'], ['/updates/', latest, '0.8'], ['/leaderboard/', latest, '0.6'], ['/reviewers/', latest, '0.5'],
+    ['/sponsors/', latest, '0.4'], ['/contribute/', latest, '0.7'], ['/about/', latest, '0.5'], ['/policy/', latest, '0.3'],
+    ...fields.map(f => [`/f/${f.id}/`, fieldLatest(f.id), '0.8']),
+    ...problems.map(p => [p.path, p.lastActivity, '0.9']),
+    ...attempts.map(a => [a.path, a.git.updated || a.git.date || a.submitted, '0.7']),
+    ...LANDINGS.map(L => [L.path, latest, '0.8']),
+  ];
   write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${pages.map(p => `<url><loc>${esc(url(p))}</loc></url>`).join('\n')}
+${pages.map(([p, d, pr]) => `<url><loc>${esc(url(p))}</loc><lastmod>${d}</lastmod><priority>${pr}</priority></url>`).join('\n')}
 </urlset>
 `);
+  write('build.json', JSON.stringify({ commit: process.env.GITHUB_SHA || null, built: new Date().toISOString(), problems: problems.length, attempts: attempts.length }) + '\n');
   if (!BASE) {
     // Served at the root of its own (sub)domain.
     write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${url('/sitemap.xml')}\n`);
@@ -746,6 +873,10 @@ leaderboardPage();
 sponsorsPage();
 updatesPage();
 reviewersPage();
+landingPages();
+const profileSlugs = profilePages();
+appPages();
+writePwa({ out: OUT, base: BASE, name: SITE.name, build: BUILD });
 mdPage('AGENTS.md', 'contribute', 'Contribute', 'How people and their AI agents submit attempts.');
 mdPage('CONTENT-POLICY.md', 'policy', 'Content policy', 'What we never accept, and why.');
 mdPage('pages/about.md', 'about', 'About', `What ${SITE.name} is, and how to read it.`);

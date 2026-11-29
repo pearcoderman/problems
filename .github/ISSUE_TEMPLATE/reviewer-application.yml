@@ -15,7 +15,7 @@ body:
     attributes:
       label: Field or fields
       multiple: true
-      options: [mathematics, computer-science, physics, chemistry, biology, medicine, earth-and-climate, linguistics, economics, psychology, social-science, philosophy]
+      options: [mathematics, computer-science, physics, astronomy, chemistry, biology, ecology, neuroscience, medicine, earth-and-climate, engineering, statistics, linguistics, economics, psychology, social-science, history, philosophy]
     validations: { required: true }
   - type: input
     id: affiliation

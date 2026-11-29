@@ -1,14 +1,92 @@
 [
-  { "id": "mathematics", "name": "Mathematics", "blurb": "Conjectures, bounds and proofs still waiting." },
-  { "id": "computer-science", "name": "Computer science", "blurb": "What can be computed, and how fast." },
-  { "id": "physics", "name": "Physics", "blurb": "From the smallest particles to the whole universe." },
-  { "id": "chemistry", "name": "Chemistry", "blurb": "How matter bonds, reacts and organises itself." },
-  { "id": "biology", "name": "Biology", "blurb": "How life began, works and changes." },
-  { "id": "medicine", "name": "Medicine", "blurb": "Causes and mechanisms of disease. Reference only, never medical advice." },
-  { "id": "earth-and-climate", "name": "Earth and climate", "blurb": "The planet's systems, past and future." },
-  { "id": "linguistics", "name": "Linguistics", "blurb": "Languages, scripts and how we speak." },
-  { "id": "economics", "name": "Economics", "blurb": "Puzzles in how markets and economies behave." },
-  { "id": "psychology", "name": "Psychology", "blurb": "Minds, behaviour and which findings hold up." },
-  { "id": "social-science", "name": "Social science", "blurb": "How societies change and what works." },
-  { "id": "philosophy", "name": "Philosophy", "blurb": "Questions where even the right method is open." }
+  {
+    "id": "mathematics",
+    "name": "Mathematics",
+    "blurb": "Conjectures, bounds and proofs still waiting."
+  },
+  {
+    "id": "computer-science",
+    "name": "Computer science",
+    "blurb": "What can be computed, and how fast."
+  },
+  {
+    "id": "physics",
+    "name": "Physics",
+    "blurb": "From the smallest particles to the whole universe."
+  },
+  {
+    "id": "chemistry",
+    "name": "Chemistry",
+    "blurb": "How matter bonds, reacts and organises itself."
+  },
+  {
+    "id": "biology",
+    "name": "Biology",
+    "blurb": "How life began, works and changes."
+  },
+  {
+    "id": "medicine",
+    "name": "Medicine",
+    "blurb": "Causes and mechanisms of disease. Reference only, never medical advice."
+  },
+  {
+    "id": "earth-and-climate",
+    "name": "Earth and climate",
+    "blurb": "The planet's systems, past and future."
+  },
+  {
+    "id": "linguistics",
+    "name": "Linguistics",
+    "blurb": "Languages, scripts and how we speak."
+  },
+  {
+    "id": "economics",
+    "name": "Economics",
+    "blurb": "Puzzles in how markets and economies behave."
+  },
+  {
+    "id": "psychology",
+    "name": "Psychology",
+    "blurb": "Minds, behaviour and which findings hold up."
+  },
+  {
+    "id": "social-science",
+    "name": "Social science",
+    "blurb": "How societies change and what works."
+  },
+  {
+    "id": "philosophy",
+    "name": "Philosophy",
+    "blurb": "Questions where even the right method is open."
+  },
+  {
+    "id": "astronomy",
+    "name": "Astronomy and space",
+    "blurb": "Planets, stars, galaxies and the search for life beyond Earth."
+  },
+  {
+    "id": "neuroscience",
+    "name": "Neuroscience",
+    "blurb": "How brains work, from molecules to minds."
+  },
+  {
+    "id": "ecology",
+    "name": "Ecology and evolution",
+    "blurb": "How species arise, interact and persist."
+  },
+  {
+    "id": "engineering",
+    "name": "Engineering and materials",
+    "blurb": "Hard problems in building, energy and the stuff things are made of."
+  },
+  {
+    "id": "statistics",
+    "name": "Statistics and data",
+    "blurb": "How we learn from data, and when we fool ourselves."
+  },
+  {
+    "id": "history",
+    "name": "History and archaeology",
+    "blurb": "What happened in the past, and how we can know."
+  }
 ]

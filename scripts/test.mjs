@@ -171,7 +171,7 @@ t('repo checks pass', () => { execFileSync('node', [path.join(ROOT, 'scripts/che
 // ---------- rendering hostile content ----------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'problems-test-'));
 try {
-  for (const d of ['problems', 'pages', 'site', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
+  for (const d of ['problems', 'pages', 'site', 'site-src', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
   fs.cpSync(path.join(ROOT, 'formal'), path.join(tmp, 'formal'), { recursive: true, filter: f => !f.includes('.lake') });
   fs.cpSync(path.join(ROOT, 'og-fonts'), path.join(tmp, 'og-fonts'), { recursive: true });
   for (const f of ['fields.json', 'site.json', 'sponsors.json', 'reviewers.json', 'AGENTS.md', 'CONTENT-POLICY.md']) fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
@@ -247,6 +247,23 @@ None.
     const pp = fs.readFileSync(path.join(tmp, '_site/p/union-closed-sets/index.html'), 'utf8');
     assert.ok(pp.includes('Formal statement (Lean)'));
   });
+  t('app files, landing pages and profiles are built', () => {
+    for (const f of ['sw.js', 'manifest.webmanifest', 'assets/icon-512.png', 'assets/icon-maskable-512.png', 'saved/index.html', 'offline/index.html', 'more/index.html', 'updates.json',
+      'tier/groundwork/index.html', 'tier/grand/index.html', 'lean/index.html', 'u/octo-cat/index.html', 'og/u/octo-cat.png', 'build.json']) assert.ok(fs.existsSync(path.join(tmp, '_site', f)), f);
+    const m = JSON.parse(fs.readFileSync(path.join(tmp, '_site/manifest.webmanifest'), 'utf8'));
+    assert.ok(m.scope && m.start_url.startsWith(m.scope) && m.icons.length >= 3);
+    const sw = fs.readFileSync(path.join(tmp, '_site/sw.js'), 'utf8');
+    assert.ok(!sw.includes('__BASE__') && !sw.includes('__BUILD__'));
+  });
+  t('structured data parses on every kind of page', () => {
+    for (const f of ['index.html', 'p/hubble-tension/index.html', 'p/hubble-tension/octo-cat-1/index.html', 'f/physics/index.html', 'tier/groundwork/index.html', 'u/octo-cat/index.html']) {
+      const h = fs.readFileSync(path.join(tmp, '_site', f), 'utf8');
+      const m = h.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+      assert.ok(m, 'no JSON-LD in ' + f);
+      JSON.parse(m[1]);
+    }
+  });
+  t('sitemap has dates', () => { assert.ok(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(fs.readFileSync(path.join(tmp, '_site/sitemap.xml'), 'utf8'))); });
   if (process.env.KEEP) console.log('kept build at', tmp + '/_site');
 } finally {
   if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true });

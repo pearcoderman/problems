@@ -8,7 +8,7 @@ body:
     validations: { required: true }
   - type: input
     id: field
-    attributes: { label: Field, description: "One of: mathematics, computer-science, physics, chemistry, biology, medicine, earth-and-climate, linguistics, economics, psychology, social-science, philosophy." }
+    attributes: { label: Field, description: "A field id from https://www.yuzool.com/problems/problems.json, e.g. physics, neuroscience, history." }
     validations: { required: true }
   - type: textarea
     id: statement

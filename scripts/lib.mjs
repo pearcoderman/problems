@@ -168,6 +168,7 @@ export function validateProblem(meta, body, where, fieldIds) {
   if (meta.added && !DATE_RE.test(meta.added)) e.push(`${where}: added must be YYYY-MM-DD`);
   if (meta.summary && meta.summary.length > 240) e.push(`${where}: summary is over 240 characters`);
   if (meta.tags && !Array.isArray(meta.tags)) e.push(`${where}: tags must be a [list]`);
+  if (meta.video !== undefined && !/^[A-Za-z0-9_-]{11}$/.test(meta.video)) e.push(`${where}: video must be a YouTube video id`);
   if (meta.formal !== undefined) {
     if (!FORMAL_RE.test(meta.formal)) e.push(`${where}: formal must be a Lean module name like RiemannHypothesis`);
     else if (!fs.existsSync(path.join(ROOT, 'formal/Formal/Statements', meta.formal + '.lean'))) e.push(`${where}: formal/Formal/Statements/${meta.formal}.lean is missing`);
