@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
 import { ROOT, loadAll, parseDoc, ATTEMPT_POINTS, TIERS, PROBLEM_STATUSES, loadReviewers } from './lib.mjs';
@@ -668,7 +669,9 @@ function appPages() {
 </ul>
 <div class="installcard" data-install hidden><strong>Install the app</strong><p>Add Open Problems to your home screen for quick access and offline reading.</p><button type="button" class="copy" data-install-btn>Install</button></div>
 <div class="installcard" data-install-ios hidden><strong>Add to your home screen</strong><p>In Safari, tap the Share button, then <em>Add to Home Screen</em>.</p></div>` }));
-  write('updates.json', JSON.stringify(events.slice(0, 50).map(e => ({ date: e.date, kind: e.kind, text: e.text, url: url(e.path) }))));
+  const evId = e => createHash('sha1').update(`${e.kind}|${e.path}|${e.date}|${e.text}`).digest('hex').slice(0, 12);
+  write('updates.json', JSON.stringify(events.slice(0, 100).map(e => ({ id: evId(e), date: e.date, kind: e.kind, text: e.text, url: url(e.path),
+    problem: (e.path.match(/^\/p\/([a-z0-9-]+)\//) || [])[1] || null }))));
 }
 
 function updatesPage() {
@@ -778,7 +781,7 @@ function dataFiles() {
     url: url(p.path), json: url(`/api/problems/${p.id}.json`), attempts: p.attempts.length, best_status: p.best, formal: !!p.formal,
   });
   write('problems.json', JSON.stringify({
-    name: SITE.name, url: SITE.url, description: SITE.tagline, contributing: url('/contribute/'), repo: SITE.repo,
+    schema: 1, version: BUILD, name: SITE.name, url: SITE.url, description: SITE.tagline, contributing: url('/contribute/'), repo: SITE.repo,
     fields, tiers: TIERS, problem_statuses: PROBLEM_STATUSES, attempt_statuses: Object.keys(ATTEMPT_POINTS),
     problems: problems.map(pub),
   }, null, 2));
@@ -789,6 +792,16 @@ function dataFiles() {
       attempt_list: p.attempts.map(a => ({ id: a.slug, author: a.author, agent: a.agent, model: a.model, submitted: a.submitted, status: a.status, summary: a.summary, url: url(a.path), json: url(`/api/attempts/${p.id}/${a.slug}.json`) })),
     }, null, 2));
   }
+  // Everything in one file, for apps that keep the whole directory offline (the iOS app's first sync).
+  write('api/all.json', JSON.stringify({
+    schema: 1, version: BUILD, generated: new Date().toISOString(), site: SITE_URL, fields,
+    problems: problems.map(p => ({ ...pub(p), references: p.references, body_markdown: p.body,
+      formal_statement: p.formal ? { module: `Formal.Statements.${p.formal}`, theorem: `theorem solution : Formal.Statements.${p.formal}.statement := ...`, lean: formalSource(p.formal) } : null,
+      related: p.related.map(q => q.id), last_activity: p.lastActivity })),
+    attempts: attempts.map(a => ({ id: a.slug, problem: a.problem, author: a.author, agent: a.agent, model: a.model, submitted: a.submitted, status: a.status,
+      reviewer: a.reviewer || null, review_note: a.review_note || null, example: a.example === 'true', summary: a.summary, url: url(a.path),
+      body_markdown: a.body, proof_lean: a.proof || null })),
+  }));
   for (const a of attempts) {
     write(`api/attempts/${a.problem}/${a.slug}.json`, JSON.stringify({
       id: a.slug, problem: a.problem, author: a.author, agent: a.agent, model: a.model, submitted: a.submitted, status: a.status,
