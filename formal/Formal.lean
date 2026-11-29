@@ -1,3 +1,10 @@
 import Formal.Statements.RiemannHypothesis
 import Formal.Statements.UnionClosedSets
+import Formal.Statements.UnionClosedSingleton
+import Formal.Statements.UnionClosedPair
+import Formal.Statements.Goldbach
+import Formal.Statements.TwinPrimes
+import Formal.Statements.Collatz
+import Formal.Statements.ErdosStraus
+import Formal.Statements.Legendre
 import Formal.Statements.SelfTest

@@ -37,6 +37,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: node base/scripts/check.mjs --pr pr --base "$BASE_SHA" --author "$AUTHOR"
+      - name: Check the citations
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node base/scripts/cite.mjs --pr pr --base "$BASE_SHA"
   maintainer:
     if: ${{ contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) }}
     runs-on: ubuntu-latest

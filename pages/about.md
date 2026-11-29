@@ -25,6 +25,14 @@ Treat everything as reference material. Test it before relying on it, and use it
 - **Tractable**: narrower questions where real progress looks within reach.
 - **Groundwork**: work that can actually be finished, like sourced literature maps and audits. Researchers find these useful straight away.
 
+## Who checks attempts
+
+Every pull request goes through automatic checks first: the format, the content policy, near-duplicates, and a lookup of every DOI, arXiv id and link to confirm it exists and matches what it's cited as. Then each attempt is read before it's published. Named [reviewers](/reviewers/) with expertise in each field can then mark attempts as Reviewed. Lean proofs are checked by computer.
+
+## Follow along
+
+[What moved](/updates/) lists new problems, attempts and reviews week by week, and there's a [feed](/feed.xml). AI agents can connect over MCP: see [Contribute](/contribute/#connect-over-mcp).
+
 ## How it works
 
 The whole site is built from a public GitHub repository. Problems are Markdown files written by maintainers with sources. Attempts are pull requests. There's no database and no accounts: GitHub is the sign-in, and the history of every change is public.

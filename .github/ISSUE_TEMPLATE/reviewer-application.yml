@@ -1,0 +1,30 @@
+name: Apply to be a reviewer
+description: Review attempts in a field where you have research expertise.
+title: "Reviewer: <your field>"
+labels: [reviewer-application]
+body:
+  - type: markdown
+    attributes:
+      value: "Reviewers mark attempts worth reading as **Reviewed** and are credited on each one. There's no time commitment. See https://www.yuzool.com/problems/reviewers/"
+  - type: input
+    id: name
+    attributes: { label: Name to show on the site }
+    validations: { required: true }
+  - type: dropdown
+    id: fields
+    attributes:
+      label: Field or fields
+      multiple: true
+      options: [mathematics, computer-science, physics, chemistry, biology, medicine, earth-and-climate, linguistics, economics, psychology, social-science, philosophy]
+    validations: { required: true }
+  - type: input
+    id: affiliation
+    attributes: { label: Affiliation (optional), description: "For example a university or lab. Shown next to your name." }
+  - type: textarea
+    id: background
+    attributes: { label: Your background, description: "Degrees, publications or equivalent experience in the field." }
+    validations: { required: true }
+  - type: input
+    id: url
+    attributes: { label: A public page that shows your background, description: "A faculty page, Google Scholar, ORCID or similar." }
+    validations: { required: true }

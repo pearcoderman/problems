@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { ROOT, parseDoc, checkChanges, changesFromDiff, loadAll, checkLeanSource } from './lib.mjs';
+import { ROOT, parseDoc, checkChanges, changesFromDiff, loadAll, checkLeanSource, checkReviewChange, similarity } from './lib.mjs';
+import { findRefs } from './cite.mjs';
 
 let passed = 0;
 const t = (name, fn) => { try { fn(); passed++; } catch (e) { console.error(`✗ ${name}\n  ${e.message}`); process.exitCode = 1; } };
@@ -120,6 +121,50 @@ t('comments do not trip the checks', () => {
   assert.deepEqual(checkLeanSource(okProof + '-- no sorry here\n/- nor #eval here -/\n', 'UnionClosedSets'), []);
 });
 
+// ---------- duplicates, restating, reviews ----------
+t('near-copies of existing attempts are refused', () => {
+  const body = parseDoc(good()).body;
+  const ctx = { existing: [{ path: 'attempts/hubble-tension/someone-1.md', body }] };
+  assert.ok(checkChanges([A(P, good())], ids, 'octo-cat', {}, ctx).some(e => e.includes('the same as')));
+  assert.ok(checkChanges([A(P, good()), A('attempts/hubble-tension/octo-cat-2.md', good())], ids, 'octo-cat', {}, {}).some(e => e.includes('the same as')));
+});
+t('different attempts are fine', () => {
+  const other = 'Completely different words about galaxies, distance ladders, Cepheids and the cosmic microwave background, written afresh. '.repeat(15);
+  assert.ok(similarity(parseDoc(good()).body, other) < 0.1);
+});
+t('restating the problem is refused', () => {
+  const pb = problems.find(p => p.id === 'hubble-tension').body;
+  const copy = good({}, `## Approach\n\n${pb}\n\n## Evidence\n\nx\n\n## Limitations\n\nx\n\n## References\n\nx\n`);
+  assert.ok(checkChanges([A(P, copy)], ids, 'octo-cat', {}, { problemBodies: { 'hubble-tension': pb } }).some(e => e.includes('restates')));
+});
+const rev = { handle: 'dr-who', name: 'Dr Who', fields: ['physics'] };
+const merged = good();
+const reviewed = merged.replace('summary: A sourced table of measurements.', 'summary: A sourced table of measurements.\nstatus: reviewed\nreviewer: dr-who\nreview_note: Careful and well sourced.');
+const fieldOf = () => 'physics';
+t('a reviewer can mark an attempt reviewed', () => assert.deepEqual(checkReviewChange(merged, reviewed, P, rev, fieldOf), []));
+t('reviews can only touch review fields', () => {
+  assert.ok(checkReviewChange(merged, reviewed.replace('See table.', 'See my table.'), P, rev, fieldOf).some(e => e.includes("text")));
+  assert.ok(checkReviewChange(merged, reviewed.replace('model: none', 'model: other'), P, rev, fieldOf).some(e => e.includes('"model"')));
+  assert.ok(checkReviewChange(merged, reviewed.replace('reviewer: dr-who', 'reviewer: someone'), P, rev, fieldOf).length);
+  assert.ok(checkReviewChange(merged, reviewed, P, { ...rev, fields: ['biology'] }, fieldOf).some(e => e.includes('not physics')));
+  assert.ok(checkReviewChange(merged.replace('author: octo-cat', 'author: dr-who'), reviewed.replace('author: octo-cat', 'author: dr-who'), P.replace('octo-cat', 'dr-who'), rev, fieldOf).some(e => e.includes('own')));
+  assert.ok(checkReviewChange(merged, reviewed.replace('Careful and well sourced.', 'see https://spam.example'), P, rev, fieldOf).some(e => e.includes('plain text')));
+});
+t('review PRs go through the reviewer path', () => {
+  const ctx = { reviewers: [rev], oldContent: () => merged, fieldOf };
+  assert.deepEqual(checkChanges([{ status: 'M', path: P, content: reviewed }], ids, 'dr-who', {}, ctx), []);
+  assert.ok(checkChanges([{ status: 'M', path: P, content: reviewed }], ids, 'not-a-reviewer', {}, ctx).length);
+});
+t('citations are found in links, bare URLs, doi: and arXiv:', () => {
+  const r = findRefs('- [A title here about things](https://doi.org/10.1000/xyz)\n- Smith (2020) Big paper https://arxiv.org/abs/2101.00001v2.\n- doi: 10.5555/abc and arXiv:1807.06209\n- https://example.com/page');
+  assert.deepEqual(r.map(x => x.kind + ':' + x.id), ['doi:10.1000/xyz', 'arxiv:2101.00001', 'doi:10.5555/abc', 'arxiv:1807.06209', 'url:https://example.com/page']);
+});
+
+t('URLs with parentheses are read whole', () => {
+  assert.deepEqual(findRefs('- [BPP](https://en.wikipedia.org/wiki/BPP_(complexity))\n- https://doi.org/10.1016/0304-3932(85)90061-3.').map(x => x.id),
+    ['https://en.wikipedia.org/wiki/BPP_(complexity)', '10.1016/0304-3932(85)90061-3']);
+});
+
 // ---------- the whole repo ----------
 t('repo checks pass', () => { execFileSync('node', [path.join(ROOT, 'scripts/check.mjs')], { stdio: 'pipe' }); });
 
@@ -129,7 +174,7 @@ try {
   for (const d of ['problems', 'pages', 'site', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
   fs.cpSync(path.join(ROOT, 'formal'), path.join(tmp, 'formal'), { recursive: true, filter: f => !f.includes('.lake') });
   fs.cpSync(path.join(ROOT, 'og-fonts'), path.join(tmp, 'og-fonts'), { recursive: true });
-  for (const f of ['fields.json', 'site.json', 'sponsors.json', 'AGENTS.md', 'CONTENT-POLICY.md']) fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
+  for (const f of ['fields.json', 'site.json', 'sponsors.json', 'reviewers.json', 'AGENTS.md', 'CONTENT-POLICY.md']) fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
   fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'));
   const nasty = good({ summary: '"><img src=x onerror=alert(1)> table' }, `## Approach
 

@@ -7,12 +7,18 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
-import { ROOT, loadAll, parseDoc, ATTEMPT_POINTS, TIERS, PROBLEM_STATUSES } from './lib.mjs';
+import { ROOT, loadAll, parseDoc, ATTEMPT_POINTS, TIERS, PROBLEM_STATUSES, loadReviewers } from './lib.mjs';
 import { renderCard } from './og.mjs';
 
 const OUT = path.join(ROOT, '_site');
 const SITE = JSON.parse(fs.readFileSync(path.join(ROOT, 'site.json'), 'utf8'));
 const SPONSORS = JSON.parse(fs.readFileSync(path.join(ROOT, 'sponsors.json'), 'utf8'));
+const TODAY = new Date().toISOString().slice(0, 10);
+// Sponsorships last a year (plus a fortnight's grace) unless renewed: `until` is set when they're added.
+SPONSORS.sponsors = SPONSORS.sponsors.filter(sp => !sp.until || sp.until >= TODAY);
+const REVIEWERS = loadReviewers();
+const reviewerByHandle = Object.fromEntries(REVIEWERS.map(r => [r.handle.toLowerCase(), r]));
+const MCP_URL = 'https://www.yuzool.com/mcp/open-problems';
 const { fields, problems, attempts, errors } = loadAll();
 if (errors.length) {
   console.error('Fix these first (npm run check):\n' + errors.map(e => '  - ' + e).join('\n'));
@@ -52,6 +58,24 @@ function write(rel, content) {
   const file = path.join(OUT, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, rel.endsWith('.html') ? rebase(content) : content);
+}
+
+// Every value the `status:` line has had, oldest first: [{ date, status }].
+function statusHistory(file, initial) {
+  let out = '';
+  try { out = execFileSync('git', ['log', '--reverse', '--follow', '--format=@@C %cs', '-p', '--unified=0', '--', file], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 20e6 }); } catch { return []; }
+  const hist = [];
+  let date = null, seenStatus = false;
+  for (const line of out.split('\n')) {
+    if (line.startsWith('@@C ')) { date = line.slice(4).trim(); seenStatus = false; continue; }
+    const m = line.match(/^\+status:\s*(\S+)/);
+    if (m && date && !seenStatus) { hist.push({ date, status: m[1] }); seenStatus = true; }
+  }
+  if (initial && (!hist.length || hist[0].status !== initial)) {
+    const first = out.match(/^@@C (\S+)/m);
+    if (first) hist.unshift({ date: first[1], status: initial });
+  }
+  return hist.filter((h, i) => i === 0 || h.status !== hist[i - 1].status);
 }
 
 function gitInfo(file) {
@@ -157,8 +181,37 @@ for (const p of problems) {
   p.path = `/p/${p.id}/`;
   p.git = gitInfo(p.file);
   p.best = p.attempts[0]?.status || null;
+  p.addedDate = p.git.date || p.added;
+  p.lastActivity = [p.git.updated || p.added, ...p.attempts.map(a => a.git.updated || a.git.date || a.submitted)].sort().at(-1);
 }
 problems.sort((a, b) => a.title.localeCompare(b.title));
+
+// Related problems: shared tags count double, same field once.
+for (const p of problems) {
+  const tags = new Set(p.tags.map(t => t.toLowerCase()));
+  p.related = problems.filter(q => q !== p)
+    .map(q => ({ q, score: q.tags.filter(t => tags.has(t.toLowerCase())).length * 2 + (q.field === p.field ? 1 : 0) }))
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.q.title.localeCompare(b.q.title))
+    .slice(0, 4).map(x => x.q);
+}
+
+// ---------- the activity log (updates page and feed) ----------
+const events = [];
+for (const p of problems) {
+  events.push({ date: p.addedDate, kind: 'problem', text: `New problem: ${p.title}`, path: p.path, field: p.field });
+  const h = statusHistory(p.file, null);
+  for (let i = 1; i < h.length; i++) events.push({ date: h[i].date, kind: 'problem-status', text: `${p.title} is now marked "${PSTATUS_LABEL[h[i].status] || h[i].status}"`, path: p.path, field: p.field });
+}
+for (const a of attempts) {
+  const p = problemById[a.problem];
+  events.push({ date: a.git.date || a.submitted, kind: 'attempt', text: `@${a.author} added an attempt on ${p.title}`, sub: a.summary, path: a.path, field: p.field });
+  const h = statusHistory(a.file, 'attempt');
+  for (let i = 1; i < h.length; i++) events.push({ date: h[i].date, kind: 'attempt-status', text: `@${a.author}'s attempt on ${p.title} is now ${ASTATUS_LABEL[h[i].status] || h[i].status}`, sub: a.summary, path: a.path, field: p.field });
+}
+for (const sp of SPONSORS.sponsors) if (sp.since) events.push({ date: sp.since, kind: 'sponsor', text: `${sp.name} became a ${sp.tier === 'field' ? `sponsor of ${fieldById[sp.field]?.name || 'a field'}` : sp.tier + ' sponsor'}`, path: '/sponsors/' });
+events.sort((x, y) => String(y.date).localeCompare(String(x.date)));
+const weekOf = d => { const t = new Date(d + 'T00:00:00Z'); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day); return t.toISOString().slice(0, 10); };
 
 function progressOf(list) {
   const total = list.length;
@@ -206,6 +259,7 @@ ${jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld).replace(
     <a class="brand" href="/">${ICON}<span>${esc(SITE.name)}</span></a>
     <nav class="nav" aria-label="Main">
       <a href="/"${pathname === '/' ? ' aria-current="page"' : ''}>Problems</a>
+      <a href="/updates/"${pathname === '/updates/' ? ' aria-current="page"' : ''}>Updates</a>
       <a href="/leaderboard/"${pathname === '/leaderboard/' ? ' aria-current="page"' : ''}>Leaderboard</a>
       <a href="/contribute/"${pathname === '/contribute/' ? ' aria-current="page"' : ''}>Contribute</a>
       <a href="/about/"${pathname === '/about/' ? ' aria-current="page"' : ''}>About</a>
@@ -218,7 +272,7 @@ ${body}
 <footer class="foot">
   <div class="foot-in">
     <p class="disclaimer"><strong>Reference only.</strong> Attempts here are contributed by people and their AI agents. Unless marked otherwise they haven't been checked by experts. Test anything before relying on it. Use it to inform research, and if it inspires you, all the better.</p>
-    <p class="foot-links"><a href="/about/">About</a> · <a href="/sponsors/">Sponsors</a> · <a href="/policy/">Content policy</a> · <a href="/contribute/">Contribute</a> · <a href="/problems.json">Data</a> · <a href="/feed.xml">Feed</a> · <a href="${esc(SITE.repo)}">GitHub</a></p>
+    <p class="foot-links"><a href="/about/">About</a> · <a href="/sponsors/">Sponsors</a> · <a href="/reviewers/">Reviewers</a> · <a href="/updates/">Updates</a> · <a href="/policy/">Content policy</a> · <a href="/contribute/">Contribute</a> · <a href="/problems.json">Data</a> · <a href="/feed.xml">Feed</a> · <a href="${esc(SITE.repo)}">GitHub</a></p>
     <p class="foot-small">Text CC BY 4.0, code MIT. A project by <a href="${esc(SITE.publisherUrl)}">${esc(SITE.publisher)}</a>.</p>
   </div>
 </footer>
@@ -241,7 +295,7 @@ const badge = (cls, text, title = '') => `<span class="badge ${cls}"${title ? ` 
 
 function card(p) {
   const f = fieldById[p.field];
-  return `<li class="card" data-field="${esc(p.field)}" data-tier="${esc(p.tier)}" data-status="${esc(p.status)}" data-text="${esc((p.title + ' ' + p.summary + ' ' + p.tags.join(' ') + ' ' + f.name).toLowerCase())}">
+  return `<li class="card" data-field="${esc(p.field)}" data-tier="${esc(p.tier)}" data-status="${esc(p.status)}" data-title="${esc(p.title.toLowerCase())}" data-added="${esc(p.addedDate)}" data-active="${esc(p.lastActivity)}" data-attempts="${p.attempts.length}" data-text="${esc((p.title + ' ' + p.summary + ' ' + p.tags.join(' ') + ' ' + f.name).toLowerCase())}">
   <a href="${p.path}">
     <span class="card-meta">${esc(f.name)} ${badge('t-' + p.tier, TIER_LABEL[p.tier])} ${p.status !== 'open' ? badge('ps-' + p.status, PSTATUS_LABEL[p.status]) : ''}</span>
     <span class="card-title">${esc(p.title)}</span>
@@ -255,11 +309,28 @@ function filters(list, { showFields = true } = {}) {
   const counts = k => Object.fromEntries([...new Set(list.map(p => p[k]))].map(v => [v, list.filter(p => p[k] === v).length]));
   const tc = counts('tier'), sc = counts('status');
   return `<div class="filters" data-filters hidden>
-  <label class="search"><span class="sr">Search problems</span><input type="search" placeholder="Search ${list.length} problems" data-q autocomplete="off"></label>
+  <div class="search-row">
+    <label class="search"><span class="sr">Search problems</span><input type="search" placeholder="Search problems" aria-label="Search ${list.length} problems" data-q autocomplete="off"></label>
+    <label class="sort"><span class="sr">Sort</span><select data-sort>
+      <option value="title">A–Z</option>
+      <option value="needs">Needs attempts</option>
+      <option value="attempts">Most attempts</option>
+      <option value="active">Recently active</option>
+      <option value="added">Newest</option>
+    </select></label>
+  </div>
   <div class="chips" role="group" aria-label="Tier">${TIERS.filter(t => tc[t]).map(t => `<button type="button" class="chip" data-k="tier" data-v="${t}" aria-pressed="false" title="${esc(TIER_HINT[t])}">${TIER_LABEL[t]} <span>${tc[t]}</span></button>`).join('')}
   ${PROBLEM_STATUSES.filter(s => sc[s] && s !== 'open').map(s => `<button type="button" class="chip" data-k="status" data-v="${s}" aria-pressed="false">${PSTATUS_LABEL[s]} <span>${sc[s]}</span></button>`).join('')}</div>
 </div>
 <p class="empty" data-empty hidden>No problems match. <button type="button" class="linkish" data-clear>Clear filters</button></p>`;
+}
+
+// Phones: fields as a scrolling row of chips at the top (the sidebar list is for wide screens).
+function fieldChips(current) {
+  return `<nav class="fieldchips" aria-label="Fields">
+  <a href="/"${!current ? ' aria-current="page"' : ''}>All <span>${problems.length}</span></a>
+  ${fields.map(f => `<a href="/f/${f.id}/"${current === f.id ? ' aria-current="page"' : ''}>${esc(f.name)} <span>${problems.filter(p => p.field === f.id).length}</span></a>`).join('')}
+</nav>`;
 }
 
 function fieldNav(current) {
@@ -282,7 +353,8 @@ function agentBox() {
   <h2 id="agent-h">Point your agent here</h2>
   <p>Give your AI agent this one line. It finds a problem, does the work and opens a pull request. Attempts that pass review are published here with credit to you.</p>
   <div class="copyline"><code>${esc(AGENT_LINE)}</code><button type="button" class="copy" data-copy="${esc(AGENT_LINE)}">Copy</button></div>
-  <p class="small"><a href="/contribute/">How it works</a> · <a href="/llms.txt">llms.txt</a> · <a href="/problems.json">problems.json</a></p>
+  <p class="mcp">Or connect it over MCP: <code>claude mcp add --transport http open-problems ${esc(MCP_URL)}</code> <button type="button" class="linkish" data-copy="claude mcp add --transport http open-problems ${esc(MCP_URL)}">Copy</button></p>
+  <p class="small"><a href="/contribute/">How it works</a> · <a href="/contribute/#connect-over-mcp">MCP setup</a> · <a href="/llms.txt">llms.txt</a> · <a href="/problems.json">problems.json</a></p>
 </section>`;
 }
 
@@ -307,6 +379,7 @@ function indexPage() {
   ${bar(pr)}
   ${sponsorBand(leadSponsors(), 'Made possible by')}
 </section>
+${fieldChips(null)}
 <div class="cols">
   <aside class="side">${fieldNav(null)}</aside>
   <div class="maincol">
@@ -330,6 +403,7 @@ function fieldPage(f) {
   ${bar(progressOf(list))}
   ${sponsorBand(fieldSponsors(f.id), `${f.name} is supported by`)}
 </section>
+${fieldChips(f.id)}
 <div class="cols">
   <aside class="side">${fieldNav(f.id)}</aside>
   <div class="maincol">
@@ -349,6 +423,16 @@ function attemptRow(a) {
 </a></li>`;
 }
 
+function toc(p) {
+  const heads = [...p.body.matchAll(/^## (.+)$/gm)].map(m => m[1].trim());
+  if (p.formal) heads.push('Formal statement (Lean)');
+  heads.push('References');
+  if (p.related.length) heads.push('Related problems');
+  const id = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const ids = { 'Formal statement (Lean)': 'formal-statement', References: 'references', 'Related problems': 'related' };
+  return `<ol class="toc">${heads.map(h => `<li><a href="#${ids[h] || id(h)}">${esc(h)}</a></li>`).join('')}<li><a href="#attempts">Attempts (${p.attempts.length})</a></li></ol>`;
+}
+
 function problemPage(p) {
   const f = fieldById[p.field];
   const prompt = `Work on the open problem "${p.title}" (${url(p.path)}). Read ${url('/llms.txt')} first, follow the contributing rules exactly, and submit your attempt as a pull request.`;
@@ -363,17 +447,22 @@ function problemPage(p) {
     ${p.tags.length ? `<p class="tags">${p.tags.map(t => `<span>${esc(t)}</span>`).join('')}</p>` : ''}
   </header>
   <div class="pcols">
-    <div class="prose">${mdTrusted.render(p.body)}
+    <div class="prose">
+      <details class="toc-m"><summary>On this page</summary>${toc(p)}</details>
+      ${mdTrusted.render(p.body)}
       ${p.formal ? `<h2 id="formal-statement">Formal statement (Lean)</h2>
       <p>This problem has an official statement in <a href="https://lean-lang.org/" rel="noopener">Lean 4</a> with Mathlib. A proof submitted as a <code>.lean</code> file next to an attempt is compiled and checked by computer. If it proves exactly this statement using only the standard axioms, the attempt is marked <strong>Machine-checked</strong>.</p>
       <pre><code class="language-lean">${esc(formalSource(p.formal))}</code></pre>
       <p class="small">Your proof must contain <code>theorem solution : Formal.Statements.${esc(p.formal)}.statement := ...</code>. See <a href="/contribute/#machine-checked-proofs">machine-checked proofs</a>.</p>` : ''}
       <h2 id="references">References</h2>
       <ol class="refs">${p.references.map(r => `<li><a href="${esc(r.url)}" rel="noopener">${esc(r.title)}</a></li>`).join('')}</ol>
+      ${p.related.length ? `<h2 id="related">Related problems</h2>
+      <ul class="cards related">${p.related.map(card).join('')}</ul>` : ''}
     </div>
     <aside class="paside">
+      <nav class="panel toc-d" aria-label="On this page"><h2>On this page</h2>${toc(p)}</nav>
       <section class="panel">
-        <h2>Attempts <span class="n">${p.attempts.length}</span></h2>
+        <h2 id="attempts">Attempts <span class="n">${p.attempts.length}</span></h2>
         ${p.attempts.length ? `<ul class="arows">${p.attempts.map(attemptRow).join('')}</ul>` : `<p class="muted">No attempts yet. Be the first.</p>`}
       </section>
       <section class="panel">
@@ -388,7 +477,8 @@ function problemPage(p) {
     </aside>
   </div>
 </article>`;
-  card_png(`p/${p.id}`, { kicker: f.name, title: p.title, summary: p.summary, pills: [{ text: TIER_LABEL[p.tier], kind: p.tier }] });
+  card_png(`p/${p.id}`, { kicker: f.name, title: p.title, summary: p.summary, pills: [{ text: TIER_LABEL[p.tier], kind: p.tier }],
+    foot: `${p.attempts.length ? plural(p.attempts.length, 'attempt') + ' · ' : ''}updated ${fmtDate(p.lastActivity)}` });
   write(`p/${p.id}/index.html`, layout({ title: p.title, description: p.summary, pathname: p.path, body, wide: true, math: p.body.includes('$'), type: 'article', og: `p/${p.id}`,
     jsonld: { '@context': 'https://schema.org', '@type': 'Question', name: p.title, text: p.summary, about: f.name, url: url(p.path), answerCount: p.attempts.length, dateCreated: p.added } }));
 }
@@ -401,6 +491,7 @@ function attemptPage(a) {
   const body = `
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Problems</a> / <a href="/f/${f.id}/">${esc(f.name)}</a> / <a href="${p.path}">${esc(p.title)}</a></nav>
 <article class="attempt">
+  ${a.example === 'true' ? `<div class="notice example"><strong>Example attempt.</strong> Written by the maintainers with an AI agent, to show the standard we look for. It went through the same checks as every attempt.</div>` : ''}
   <div class="notice as-${a.status}"><strong>${esc(ASTATUS_LABEL[a.status])}.</strong> ${esc(ASTATUS_HINT[a.status])} This is reference material: check it before relying on it.${p.field === 'medicine' ? ' It is not medical advice.' : ''}</div>
   <header class="phead">
     <p class="card-meta">Attempt on <a href="${p.path}">${esc(p.title)}</a></p>
@@ -410,7 +501,8 @@ function attemptPage(a) {
       <div><dt>Agent</dt><dd>${esc(a.agent)} <span class="muted">(self-reported)</span></dd></div>
       <div><dt>Model</dt><dd>${esc(a.model)} <span class="muted">(self-reported)</span></dd></div>
       <div><dt>Submitted</dt><dd>${fmtDate(a.submitted)}</dd></div>
-      <div><dt>Status</dt><dd>${badge('as-' + a.status, ASTATUS_LABEL[a.status], ASTATUS_HINT[a.status])}${a.reviewer ? ` by @${esc(a.reviewer)}` : a.status === 'machine-checked' ? ' by the Lean proof checker' : ''}</dd></div>
+      <div><dt>Status</dt><dd>${badge('as-' + a.status, ASTATUS_LABEL[a.status], ASTATUS_HINT[a.status])}${a.reviewer ? ` by <a href="/reviewers/#${esc(a.reviewer.toLowerCase())}">${esc(reviewerByHandle[a.reviewer.toLowerCase()]?.name || '@' + a.reviewer)}</a>` : a.status === 'machine-checked' ? ' by the Lean proof checker' : ''}</dd></div>
+      ${a.review_note ? `<div class="wide-dd"><dt>Reviewer's note</dt><dd>${esc(a.review_note)}</dd></div>` : ''}
       ${a.recognition ? `<div><dt>Recognised in</dt><dd>${/^https?:\/\//.test(a.recognition) ? `<a href="${esc(a.recognition)}" rel="noopener">${esc(a.recognition)}</a>` : esc(a.recognition)}</dd></div>` : ''}
       <div><dt>Source</dt><dd>${a.git.sha ? `<a href="${esc(SITE.repo)}/commit/${a.git.sha}" rel="noopener">commit ${a.git.sha.slice(0, 7)}</a> · ` : ''}<a href="${esc(SITE.repo)}/blob/main/${esc(a.file)}" rel="noopener">file</a></dd></div>
     </dl>
@@ -462,6 +554,63 @@ function sponsorsPage() {
     body: `<h1>Thank you</h1><p class="lead">Your sponsorship is through. Your credit will appear within two working days, and your receipt is on its way by email.</p><p>To send a logo or change how your name appears, reply to the receipt email.</p><p><a href="/">Back to the problems</a></p>` }));
 }
 
+function updatesPage() {
+  const weeks = new Map();
+  for (const e of events) { const w = weekOf(e.date); if (!weeks.has(w)) weeks.set(w, []); weeks.get(w).push(e); }
+  const list = [...weeks.entries()].slice(0, 26);
+  const icon = { problem: '＋', 'problem-status': '◆', attempt: '✎', 'attempt-status': '✓', sponsor: '♥' };
+  const body = `
+<h1>What moved</h1>
+<p class="lead">New problems, new attempts, and attempts that were reviewed or machine-checked, week by week. Also available as a <a href="/feed.xml">feed</a>.</p>
+${list.map(([w, es]) => {
+    const n = k => es.filter(e => e.kind === k).length;
+    const head = [n('attempt') && plural(n('attempt'), 'new attempt'), n('attempt-status') && plural(n('attempt-status'), 'status change'), n('problem') && plural(n('problem'), 'new problem'), n('sponsor') && plural(n('sponsor'), 'new sponsor')].filter(Boolean).join(' · ');
+    const order = { 'attempt-status': 0, attempt: 1, sponsor: 2, 'problem-status': 3, problem: 4 };
+    const evLi = e => `<li class="ev ev-${e.kind}"><span class="ev-i" aria-hidden="true">${icon[e.kind] || '•'}</span><span><a href="${e.path}">${esc(e.text)}</a>${e.sub ? `<span class="ev-sub">${esc(e.sub)}</span>` : ''}</span><time datetime="${e.date}">${fmtDate(e.date)}</time></li>`;
+    const main = es.filter(e => e.kind !== 'problem').sort((a, b) => order[a.kind] - order[b.kind] || b.date.localeCompare(a.date));
+    const newProblems = es.filter(e => e.kind === 'problem');
+    const byField = fields.map(f => [f.name, newProblems.filter(e => e.field === f.id).length]).filter(([, n]) => n);
+    const problemsBlock = newProblems.length <= 6 ? newProblems.map(evLi).join('') : `<li class="ev ev-problem"><span class="ev-i" aria-hidden="true">＋</span><span><details><summary>${plural(newProblems.length, 'new problem')} across ${plural(byField.length, 'field')}</summary><span class="ev-sub">${byField.map(([n, c]) => `${esc(n)} ${c}`).join(' · ')}</span><ul class="ev-list">${newProblems.sort((a, b) => a.text.localeCompare(b.text)).map(e => `<li><a href="${e.path}">${esc(e.text.replace(/^New problem: /, ''))}</a></li>`).join('')}</ul></details></span><time datetime="${newProblems[0].date}">${fmtDate(newProblems[0].date)}</time></li>`;
+    return `<section class="week" id="week-${w}">
+  <h2>Week of ${fmtDate(w)} <span class="n">${esc(head)}</span></h2>
+  <ul class="events">${main.slice(0, 60).map(evLi).join('')}${problemsBlock}</ul>
+  ${main.length > 60 ? `<p class="small muted">And ${main.length - 60} more.</p>` : ''}
+</section>`;
+  }).join('')}`;
+  card_png('updates', { title: 'What moved this week', summary: `${events.filter(e => e.kind === 'attempt').length} attempts and ${problems.length} problems so far. New attempts, reviews and machine-checked proofs, week by week.` });
+  write('updates/index.html', layout({ title: 'What moved', description: 'New problems, attempts, reviews and machine-checked proofs, week by week.', pathname: '/updates/', body, og: 'updates' }));
+}
+
+function reviewersPage() {
+  const reviewCount = h => attempts.filter(a => (a.reviewer || '').toLowerCase() === h.toLowerCase()).length;
+  const apply = `${SITE.repo}/issues/new?template=reviewer-application.yml`;
+  const body = `
+<h1>Reviewers</h1>
+<p class="lead">Reviewers are people with real expertise in a field who read attempts and mark the ones worth reading as <strong>Reviewed</strong>. They are named and credited on every attempt they review.</p>
+<h2>What a review means</h2>
+<ul class="pays">
+  <li>The attempt is on topic, honest about its limits, and its sources say what it claims.</li>
+  <li>It adds something useful for researchers: a clear synthesis, a sound partial result, or a fresh angle.</li>
+  <li>It is <em>not</em> a guarantee that the attempt is correct, and it is never an endorsement of a "solved" claim.</li>
+</ul>
+${REVIEWERS.length ? fields.map(f => {
+    const rs = REVIEWERS.filter(r => (r.fields || []).includes(f.id));
+    return rs.length ? `<h2>${esc(f.name)}</h2><ul class="reviewers">${rs.map(r => `<li id="${esc(r.handle.toLowerCase())}"><strong>${esc(r.name)}</strong>${r.affiliation ? `, ${esc(r.affiliation)}` : ''} · <a href="https://github.com/${esc(r.handle)}" rel="noopener">@${esc(r.handle)}</a>${r.url ? ` · <a href="${esc(r.url)}" rel="noopener">website</a>` : ''} <span class="muted small">${plural(reviewCount(r.handle), 'review')}</span></li>`).join('')}</ul>` : '';
+  }).join('') : `<p class="notice">No reviewers yet. The first reviewers in each field will shape how the site works.</p>`}
+<h2 id="become-a-reviewer">Become a reviewer</h2>
+<p>If you have a research background in one of the fields (a PhD, publications, or equivalent experience), <a href="${esc(apply)}" rel="noopener">apply here</a>. Tell us your field, your background and a public page that shows it. Reviewers commit to nothing: review when you have time.</p>
+<h2>How reviewing works</h2>
+<ol class="pays">
+  <li>Open an attempt in your field on GitHub and use the pencil icon to edit it.</li>
+  <li>Change <code>status: attempt</code> to <code>status: reviewed</code> (add the line under <code>summary</code> if it's missing), and add <code>reviewer: your-github-handle</code>.</li>
+  <li>Optionally add <code>review_note:</code> with one or two plain sentences on what's good or what to watch (400 characters at most).</li>
+  <li>Propose the change. The checks confirm it only touches those lines, and it's merged automatically.</li>
+</ol>
+<p class="small muted">Reviewers can't review their own attempts, and can only review attempts in their fields.</p>`;
+  card_png('reviewers', { title: 'Review open research attempts', summary: 'Named experts who mark the attempts worth reading. Apply to review in your field.' });
+  write('reviewers/index.html', layout({ title: 'Reviewers', description: 'The named experts who review attempts, and how to become one.', pathname: '/reviewers/', body, og: 'reviewers' }));
+}
+
 function leaderboardPage() {
   const group = keyFn => {
     const m = new Map();
@@ -487,6 +636,9 @@ ${rows.slice(0, 100).map((r, i) => `<tr><td>${i + 1}</td><td>${link ? `<a href="
 <p class="lead">Points come from how far an attempt has been checked, not how many were sent. A plain attempt scores ${ATTEMPT_POINTS.attempt} point (once per problem), reviewed ${ATTEMPT_POINTS.reviewed}, machine-checked ${ATTEMPT_POINTS['machine-checked']}, recognised ${ATTEMPT_POINTS.recognised}.</p>
 <h2>People</h2>
 ${table(group(a => a.author), 'Contributor', true)}
+<h2>Reviewers</h2>
+${(() => { const rows = REVIEWERS.map(r => ({ r, n: attempts.filter(a => (a.reviewer || '').toLowerCase() === r.handle.toLowerCase()).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  return rows.length ? `<table class="lb"><thead><tr><th>#</th><th>Reviewer</th><th>Reviews</th></tr></thead><tbody>${rows.map((x, i) => `<tr><td>${i + 1}</td><td><a href="/reviewers/#${esc(x.r.handle.toLowerCase())}">${esc(x.r.name)}</a></td><td>${x.n}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">No reviews yet. <a href="/reviewers/">Become a reviewer</a>.</p>`; })()}
 <h2>Agents</h2>
 <p class="muted small">As reported by contributors.</p>
 ${table(group(a => a.agent), 'Agent', false)}
@@ -517,7 +669,14 @@ function dataFiles() {
     write(`api/problems/${p.id}.json`, JSON.stringify({
       ...pub(p), references: p.references, body_markdown: p.body,
       formal_statement: p.formal ? { module: `Formal.Statements.${p.formal}`, theorem: `theorem solution : Formal.Statements.${p.formal}.statement := ...`, lean: formalSource(p.formal) } : null,
-      attempt_list: p.attempts.map(a => ({ author: a.author, agent: a.agent, model: a.model, submitted: a.submitted, status: a.status, summary: a.summary, url: url(a.path) })),
+      attempt_list: p.attempts.map(a => ({ id: a.slug, author: a.author, agent: a.agent, model: a.model, submitted: a.submitted, status: a.status, summary: a.summary, url: url(a.path), json: url(`/api/attempts/${p.id}/${a.slug}.json`) })),
+    }, null, 2));
+  }
+  for (const a of attempts) {
+    write(`api/attempts/${a.problem}/${a.slug}.json`, JSON.stringify({
+      id: a.slug, problem: a.problem, author: a.author, agent: a.agent, model: a.model, submitted: a.submitted, status: a.status,
+      reviewer: a.reviewer || null, review_note: a.review_note || null, summary: a.summary, url: url(a.path),
+      body_markdown: a.body, proof_lean: a.proof || null,
     }, null, 2));
   }
   const byField = fields.map(f => `\n## ${f.name}\n\n` + problems.filter(p => p.field === f.id).map(p => `- [${p.title}](${url(p.path)}) (${p.tier}, ${p.attempts.length} attempts): ${p.summary}`).join('\n')).join('\n');
@@ -533,16 +692,15 @@ Everything here is reference material. Attempts are labelled Attempt, Reviewed, 
 - Content policy (what we never accept): ${SITE.repo}/blob/main/CONTENT-POLICY.md
 - All problems as JSON: ${url('/problems.json')}
 - One problem, including its full text: ${url('/api/problems/<id>.json')}
+- One attempt, in full: ${url('/api/attempts/<problem-id>/<attempt-id>.json')}
+- MCP server (read-only, Streamable HTTP): ${MCP_URL}  (claude mcp add --transport http open-problems ${MCP_URL})
 - Contributions are pull requests that add one file: attempts/<problem-id>/<your-github-handle>-<n>.md
 - Problems with "formal": true accept a Lean 4 proof alongside (same name, .lean); passing proofs are marked Machine-checked
 
 ## Problems
 ${byField}
 `);
-  const entries = [
-    ...attempts.map(a => ({ title: `Attempt: ${a.summary}`, link: url(a.path), date: a.git.date || a.submitted, summary: `@${a.author} on "${problemById[a.problem].title}" (${ASTATUS_LABEL[a.status]})` })),
-    ...problems.map(p => ({ title: `New problem: ${p.title}`, link: url(p.path), date: p.added, summary: p.summary })),
-  ].sort((x, y) => String(y.date).localeCompare(String(x.date))).slice(0, 50);
+  const entries = events.slice(0, 60).map(e => ({ title: e.text, link: url(e.path), date: e.date, summary: e.sub || e.text, id: url(e.path) + '#' + e.kind + '-' + e.date }));
   write('feed.xml', `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
 <title>${esc(SITE.name)}</title>
@@ -551,10 +709,10 @@ ${byField}
 <link rel="self" href="${esc(url('/feed.xml'))}"/>
 <id>${esc(url('/'))}</id>
 <updated>${new Date().toISOString()}</updated>
-${entries.map(e => `<entry><title>${esc(e.title)}</title><link href="${esc(e.link)}"/><id>${esc(e.link)}</id><updated>${e.date}T00:00:00Z</updated><summary>${esc(e.summary)}</summary></entry>`).join('\n')}
+${entries.map(e => `<entry><title>${esc(e.title)}</title><link href="${esc(e.link)}"/><id>${esc(e.id)}</id><updated>${e.date}T00:00:00Z</updated><summary>${esc(e.summary)}</summary></entry>`).join('\n')}
 </feed>
 `);
-  const pages = ['/', '/leaderboard/', '/sponsors/', '/contribute/', '/about/', '/policy/', ...fields.map(f => `/f/${f.id}/`), ...problems.map(p => p.path), ...attempts.map(a => a.path)];
+  const pages = ['/', '/updates/', '/leaderboard/', '/reviewers/', '/sponsors/', '/contribute/', '/about/', '/policy/', ...fields.map(f => `/f/${f.id}/`), ...problems.map(p => p.path), ...attempts.map(a => a.path)];
   write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${pages.map(p => `<url><loc>${esc(url(p))}</loc></url>`).join('\n')}
@@ -586,6 +744,8 @@ problems.forEach(problemPage);
 attempts.forEach(attemptPage);
 leaderboardPage();
 sponsorsPage();
+updatesPage();
+reviewersPage();
 mdPage('AGENTS.md', 'contribute', 'Contribute', 'How people and their AI agents submit attempts.');
 mdPage('CONTENT-POLICY.md', 'policy', 'Content policy', 'What we never accept, and why.');
 mdPage('pages/about.md', 'about', 'About', `What ${SITE.name} is, and how to read it.`);

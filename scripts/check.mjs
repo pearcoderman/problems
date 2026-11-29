@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadAll, checkChanges } from './lib.mjs';
+import { loadAll, checkChanges, loadReviewers } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf(k); return i === -1 ? null : args[i + 1]; };
@@ -28,7 +28,7 @@ if (!args.includes('--pr')) {
     const status = parts[i][0], p = parts[i + 1];
     const full = path.join(dir, p);
     let content = '';
-    if (status === 'A') {
+    if (status === 'A' || status === 'M') {
       const st = fs.lstatSync(full);
       if (!st.isFile()) { changes.push({ status: 'X', path: p, content }); continue; }
       content = st.size > 200_000 ? 'x'.repeat(200_001) : fs.readFileSync(full, 'utf8');
@@ -36,7 +36,14 @@ if (!args.includes('--pr')) {
     changes.push({ status, path: p, content });
   }
   const formalById = Object.fromEntries(problems.filter(p => p.formal).map(p => [p.id, p.formal]));
-  report(checkChanges(changes, new Set(problems.map(p => p.id)), author, formalById), `${changes.length} file(s) look good`);
+  const ctx = {
+    existing: attempts.map(a => ({ path: a.file, body: a.body })),
+    problemBodies: Object.fromEntries(problems.map(p => [p.id, p.body])),
+    reviewers: loadReviewers(),
+    fieldOf: id => problems.find(p => p.id === id)?.field || null,
+    oldContent: p => { try { return execFileSync('git', ['-C', dir, 'show', `${base}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } },
+  };
+  report(checkChanges(changes, new Set(problems.map(p => p.id)), author, formalById, ctx), `${changes.length} file(s) look good`);
 }
 
 function report(errs, okMsg) {

@@ -25,6 +25,9 @@ export const LIMITS = {
   metaChars: 80,
   filesPerPr: 3,
   proofBytes: 100_000,
+  reviewNoteChars: 400,
+  duplicateFail: 0.6,     // share of 5-word phrases in common with an existing attempt
+  restateFail: 0.5,       // share of 5-word phrases copied from the problem itself
 };
 
 export const PROBLEM_SECTIONS = ['The problem', 'Why it matters', 'What counts as progress', 'Known approaches'];
@@ -140,6 +143,13 @@ export function loadAll() {
     const m = rel.match(ATTEMPT_FILE_RE);
     attempts.push({ ...meta, status: meta.status || 'attempt', body, file: rel, slug: m ? `${m[2]}-${m[3]}`.toLowerCase() : path.basename(rel, '.md') });
   }
+  const reviewers = loadReviewers();
+  const handles = new Set(reviewers.map(r => r.handle.toLowerCase()));
+  for (const r of reviewers) {
+    if (!HANDLE_RE.test(r.handle || '') || !r.name) errors.push(`reviewers.json: each reviewer needs a GitHub handle and a name`);
+    for (const f of r.fields || []) if (!fieldIds.has(f)) errors.push(`reviewers.json: ${r.handle} has unknown field "${f}"`);
+  }
+  for (const a of attempts) if (a.reviewer && !handles.has(String(a.reviewer).toLowerCase())) errors.push(`${a.file}: reviewer "${a.reviewer}" is not in reviewers.json`);
   return { fields, problems, attempts, errors };
 }
 
@@ -192,12 +202,16 @@ export function validateAttempt(meta, body, where, problemIds, { trusted = false
   if (meta.summary && meta.summary.length > LIMITS.summaryChars) e.push(`${where}: summary is over ${LIMITS.summaryChars} characters`);
   for (const k of ['agent', 'model']) if (meta[k] && meta[k].length > LIMITS.metaChars) e.push(`${where}: "${k}" is over ${LIMITS.metaChars} characters`);
   if (meta.status && !ATTEMPT_STATUSES.includes(meta.status)) e.push(`${where}: unknown status "${meta.status}"`);
+  if (meta.review_note && meta.review_note.length > LIMITS.reviewNoteChars) e.push(`${where}: review_note is over ${LIMITS.reviewNoteChars} characters`);
+  if (meta.example !== undefined && meta.example !== 'true') e.push(`${where}: example must be true or left out`);
   if (!trusted) {
     if (meta.status && meta.status !== 'attempt') e.push(`${where}: leave "status" out; maintainers set it`);
     if (meta.reviewer) e.push(`${where}: leave "reviewer" out; maintainers set it`);
     if (meta.recognition) e.push(`${where}: leave "recognition" out; maintainers set it`);
+    if (meta.review_note) e.push(`${where}: leave "review_note" out; reviewers set it`);
+    if (meta.example) e.push(`${where}: leave "example" out; it marks the maintainers' own examples`);
   }
-  const allowed = new Set(['problem', 'author', 'agent', 'model', 'submitted', 'summary', 'status', 'reviewer', 'recognition']);
+  const allowed = new Set(['problem', 'author', 'agent', 'model', 'submitted', 'summary', 'status', 'reviewer', 'review_note', 'recognition', 'example']);
   for (const k of Object.keys(meta)) if (!allowed.has(k)) e.push(`${where}: unknown front matter key "${k}"`);
   const secs = sectionsOf(body);
   for (const s of ATTEMPT_SECTIONS) if (!secs.includes(s)) e.push(`${where}: missing section "## ${s}"`);
@@ -212,8 +226,15 @@ export function validateAttempt(meta, body, where, problemIds, { trusted = false
 
 // ---------- pull request rules ----------
 // changes: [{ status: 'A'|'M'|'D'|..., path, content }]
-export function checkChanges(changes, problemIds, author, formalById = {}) {
+// ctx (optional): { existing: [{ path, body }], problemBodies: { id: body }, reviewers: [...] , oldContent: path => string|null }
+export function checkChanges(changes, problemIds, author, formalById = {}, ctx = {}) {
   const e = [];
+  // A named reviewer may change only the review fields of attempts in their fields.
+  const reviewer = (ctx.reviewers || []).find(r => r.handle.toLowerCase() === String(author || '').toLowerCase());
+  if (reviewer && changes.length && changes.every(c => c.status === 'M' && ATTEMPT_FILE_RE.test(c.path))) {
+    for (const c of changes) e.push(...checkReviewChange(ctx.oldContent ? ctx.oldContent(c.path) : null, c.content, c.path, reviewer, ctx.fieldOf));
+    return e;
+  }
   const addedMd = new Set(changes.filter(c => c.status === 'A').map(c => c.path));
   if (!author || !HANDLE_RE.test(author)) e.push(`can't tell which account opened this pull request`);
   if (changes.length === 0) e.push('no files changed');
@@ -236,8 +257,73 @@ export function checkChanges(changes, problemIds, author, formalById = {}) {
     if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F‪-‮⁦-⁩]/.test(c.content)) e.push(`${c.path}: contains control or text-direction characters`);
     const { meta, body, errors } = parseDoc(c.content, c.path);
     e.push(...errors, ...validateAttempt(meta, body, c.path, problemIds, { trusted: false, author }));
+    // Near-copies of existing attempts (or of each other), and attempts that just restate the problem.
+    const others = [...(ctx.existing || []), ...changes.filter(x => x !== c && x.status === 'A' && ATTEMPT_FILE_RE.test(x.path)).map(x => ({ path: x.path, body: parseDoc(x.content, x.path).body }))];
+    for (const o of others) {
+      const sim = similarity(body, o.body);
+      if (sim >= LIMITS.duplicateFail) { e.push(`${c.path}: ${Math.round(sim * 100)}% the same as ${o.path}; send something new`); break; }
+    }
+    const pb = ctx.problemBodies?.[meta.problem];
+    if (pb) {
+      const r = containment(body, pb);
+      if (r >= LIMITS.restateFail) e.push(`${c.path}: mostly restates the problem text (${Math.round(r * 100)}% copied); add your own work`);
+    }
   }
   return e;
+}
+
+// ---------- similarity ----------
+function shingles(text, n = 5) {
+  const words = String(text).toLowerCase().replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  const out = new Set();
+  for (let i = 0; i + n <= words.length; i++) out.add(words.slice(i, i + n).join(' '));
+  return out;
+}
+// Jaccard similarity of 5-word phrases (0..1).
+export function similarity(a, b) {
+  const A = shingles(a), B = shingles(b);
+  if (!A.size || !B.size) return 0;
+  let inter = 0;
+  for (const x of A) if (B.has(x)) inter++;
+  return inter / (A.size + B.size - inter);
+}
+// Share of a's phrases that also appear in b (0..1).
+export function containment(a, b) {
+  const A = shingles(a), B = shingles(b);
+  if (!A.size) return 0;
+  let inter = 0;
+  for (const x of A) if (B.has(x)) inter++;
+  return inter / A.size;
+}
+
+// ---------- reviews ----------
+// A review changes only front matter: status attempt -> reviewed, reviewer: <self>, optional review_note.
+export function checkReviewChange(oldText, newText, where, reviewer, fieldOf = () => null) {
+  const e = [];
+  if (oldText == null) return [`${where}: can't find the attempt being reviewed`];
+  const a = parseDoc(oldText, where), b = parseDoc(newText, where);
+  if (b.errors.length) return b.errors;
+  if (a.body.trim() !== b.body.trim()) e.push(`${where}: a review may not change the attempt's text`);
+  const keys = new Set([...Object.keys(a.meta), ...Object.keys(b.meta)]);
+  for (const k of keys) {
+    if (['status', 'reviewer', 'review_note'].includes(k)) continue;
+    if (JSON.stringify(a.meta[k]) !== JSON.stringify(b.meta[k])) e.push(`${where}: a review may only change status, reviewer and review_note (not "${k}")`);
+  }
+  if ((a.meta.status || 'attempt') !== 'attempt') e.push(`${where}: only attempts with status "attempt" can be reviewed`);
+  if (b.meta.status !== 'reviewed') e.push(`${where}: set status: reviewed`);
+  if (String(b.meta.reviewer || '').toLowerCase() !== reviewer.handle.toLowerCase()) e.push(`${where}: set reviewer: ${reviewer.handle}`);
+  if (String(a.meta.author || '').toLowerCase() === reviewer.handle.toLowerCase()) e.push(`${where}: you can't review your own attempt`);
+  const field = fieldOf(a.meta.problem);
+  if (field && !(reviewer.fields || []).includes(field)) e.push(`${where}: you review ${(reviewer.fields || []).join(', ')}, not ${field}`);
+  if (b.meta.review_note && b.meta.review_note.length > LIMITS.reviewNoteChars) e.push(`${where}: review_note is over ${LIMITS.reviewNoteChars} characters`);
+  if (b.meta.review_note && /<|https?:\/\//.test(b.meta.review_note)) e.push(`${where}: review_note is plain text (no links or HTML)`);
+  return e;
+}
+
+export function loadReviewers() {
+  const f = path.join(ROOT, 'reviewers.json');
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [];
 }
 
 // Files added by a unified diff (as printed by `git diff` / `gh pr diff`).

@@ -18,18 +18,29 @@
   const q = box.querySelector('[data-q]');
   const chips = [...box.querySelectorAll('.chip')];
   const empty = document.querySelector('[data-empty]');
-  const state = { q: '', tier: new Set(), status: new Set() };
+  const sortSel = box.querySelector('[data-sort]');
+  const state = { q: '', tier: new Set(), status: new Set(), sort: 'title' };
+  const SORTS = {
+    title: (a, b) => a.dataset.title.localeCompare(b.dataset.title),
+    needs: (a, b) => (+a.dataset.attempts - +b.dataset.attempts) || a.dataset.title.localeCompare(b.dataset.title),
+    attempts: (a, b) => (+b.dataset.attempts - +a.dataset.attempts) || a.dataset.title.localeCompare(b.dataset.title),
+    active: (a, b) => b.dataset.active.localeCompare(a.dataset.active) || a.dataset.title.localeCompare(b.dataset.title),
+    added: (a, b) => b.dataset.added.localeCompare(a.dataset.added) || a.dataset.title.localeCompare(b.dataset.title),
+  };
 
   try {
     const p = new URLSearchParams(location.search);
     state.q = p.get('q') || '';
     (p.get('tier') || '').split(',').filter(Boolean).forEach(v => state.tier.add(v));
     (p.get('status') || '').split(',').filter(Boolean).forEach(v => state.status.add(v));
+    if (SORTS[p.get('sort')]) state.sort = p.get('sort');
   } catch {}
   q.value = state.q;
+  if (sortSel) sortSel.value = state.sort;
 
   function apply() {
     const words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+    [...cards].sort(SORTS[state.sort]).forEach(c => list.appendChild(c));
     let shown = 0;
     for (const c of cards) {
       const ok = (!state.tier.size || state.tier.has(c.dataset.tier))
@@ -44,11 +55,13 @@
     if (state.q) p.set('q', state.q);
     if (state.tier.size) p.set('tier', [...state.tier].join(','));
     if (state.status.size) p.set('status', [...state.status].join(','));
+    if (state.sort !== 'title') p.set('sort', state.sort);
     const s = p.toString();
     history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
   }
 
   q.addEventListener('input', () => { state.q = q.value.trim(); apply(); });
+  sortSel?.addEventListener('change', () => { state.sort = sortSel.value; apply(); });
   chips.forEach(ch => ch.addEventListener('click', () => {
     const set = state[ch.dataset.k];
     set.has(ch.dataset.v) ? set.delete(ch.dataset.v) : set.add(ch.dataset.v);
