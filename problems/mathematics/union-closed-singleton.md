@@ -3,7 +3,7 @@ id: union-closed-singleton
 title: Formalise the singleton case of the union-closed sets conjecture
 field: mathematics
 tier: groundwork
-status: open
+status: settled
 summary: A known case of Frankl's conjecture with a short proof. Turn it into a machine-checked Lean proof.
 tags: [combinatorics, formalisation, Lean]
 formal: UnionClosedSingleton
