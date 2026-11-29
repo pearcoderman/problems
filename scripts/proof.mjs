@@ -53,19 +53,21 @@ export function checkProof(content, formal) {
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-'));
   const src = path.join(work, 'src'), out = path.join(work, 'out'), ver = path.join(work, 'verify');
-  fs.mkdirSync(path.join(src, 'Formal'), { recursive: true });
-  fs.mkdirSync(path.join(out, 'Formal'), { recursive: true });
+  // The proof is its own module, Attempt (not under Formal, or Lean would look for the
+  // statements in the proof's output folder).
+  fs.mkdirSync(src, { recursive: true });
+  fs.mkdirSync(out, { recursive: true });
   fs.mkdirSync(ver, { recursive: true });
-  fs.writeFileSync(path.join(src, 'Formal/Attempt.lean'), content);
+  fs.writeFileSync(path.join(src, 'Attempt.lean'), content);
   fs.writeFileSync(path.join(ver, 'Verify.lean'),
-    `import Formal.Attempt\nimport Formal.Statements.${formal}\n\nexample : Formal.Statements.${formal}.statement := solution\n\n#print axioms solution\n`);
+    `import Attempt\nimport Formal.Statements.${formal}\n\nexample : Formal.Statements.${formal}.statement := solution\n\n#print axioms solution\n`);
   if (SANDBOX) {
     // prover may write only its source and output folders; Verify.lean stays read-only to it.
     fs.chmodSync(work, 0o755); fs.chmodSync(ver, 0o755); fs.chmodSync(path.join(ver, 'Verify.lean'), 0o644);
     execFileSync('sudo', ['-n', 'chown', '-R', 'prover', src, out]);
   }
 
-  const compile = runLean(src, ['-R', src, path.join(src, 'Formal/Attempt.lean'), '-o', path.join(out, 'Formal/Attempt.olean')]);
+  const compile = runLean(src, ['-R', src, path.join(src, 'Attempt.lean'), '-o', path.join(out, 'Attempt.olean')]);
   if (compile.code !== 0) return { ok: false, stage: 'compile', log: compile.out };
 
   const verify = runLean(ver, [path.join(ver, 'Verify.lean')], out);
