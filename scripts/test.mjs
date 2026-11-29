@@ -221,7 +221,10 @@ None.
   t('code is shown, not run', () => { assert.ok(main.includes('<pre><code class="language-js">')); assert.ok(!/<script>fetch/.test(html)); });
   t('contributor links are nofollow ugc', () => { assert.ok(/href="https:\/\/example.com\/paper" rel="nofollow ugc noopener noreferrer"/.test(main)); });
   t('only our scripts run', () => {
-    const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map(m => m[0]);
+    // The analytics tag and its localhost guard are allowed exactly as the layout writes them; nothing else.
+    const known = ['<script>try{if(!/(^|\\.)yuzool\\.com$/.test(location.hostname)&&localStorage.getItem("tinylytics_ignore")==null)localStorage.setItem("tinylytics_ignore","true")}catch(e){}</script>', '<script src="https://tinylytics.app/embed/_xg7ChuFUeYjDeFxtAHQ.js?events" defer></script>'];
+    assert.ok(known.every(k => html.split(k).length === 2), 'analytics tag appears exactly once');
+    const scripts = [...known.reduce((h, k) => h.replace(k, ''), html).matchAll(/<script\b[^>]*>/g)].map(m => m[0]);
     assert.ok(scripts.every(s => s.includes('/assets/app.js') || s.includes('application/ld+json')), scripts.join(' '));
   });
   t('summary is escaped in title and meta', () => { assert.ok(!html.includes('"><img')); });

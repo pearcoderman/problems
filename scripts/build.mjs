@@ -260,6 +260,8 @@ ${noindex ? '<meta name="robots" content="noindex">' : ''}
 <link rel="alternate" type="application/atom+xml" title="${esc(SITE.name)}" href="/feed.xml">
 <link rel="stylesheet" href="/assets/style.css?v=${BUILD}">
 ${math ? `<link rel="stylesheet" href="/assets/katex/katex.min.css">` : ''}
+<script>try{if(!/(^|\\.)yuzool\\.com$/.test(location.hostname)&&localStorage.getItem("tinylytics_ignore")==null)localStorage.setItem("tinylytics_ignore","true")}catch(e){}</script>
+<script src="https://tinylytics.app/embed/_xg7ChuFUeYjDeFxtAHQ.js?events" defer></script>
 ${jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, '\\u003c')}</script>` : ''}
 </head>
 <body data-base="${BASE}" data-build="${BUILD}">
