@@ -6,6 +6,7 @@ tier: grand
 status: open
 summary: Do all the non-trivial zeros of the Riemann zeta function lie on the line with real part 1/2?
 tags: [number theory, primes, analysis]
+formal: RiemannHypothesis
 added: 2026-11-29
 references:
   - Clay Mathematics Institute: the Riemann hypothesis | https://www.claymath.org/millennium/riemann-hypothesis/

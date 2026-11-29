@@ -1,0 +1,68 @@
+name: Proof
+# Machine-checks Lean proofs. Untrusted proofs are compiled as an unprivileged user
+# with no network, after the trusted statements and Mathlib are built. No secrets.
+on:
+  pull_request:
+    paths: ['attempts/**/*.lean']
+  push:
+    branches: [main]
+    paths: ['formal/**', 'scripts/proof.mjs', 'scripts/lib.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: proof-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the trusted checker and statements
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: base
+          persist-credentials: false
+      - name: Check out the pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Lean (elan)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Cache Mathlib
+        uses: actions/cache@v4
+        with:
+          path: base/formal/.lake
+          key: lake-${{ hashFiles('base/formal/lean-toolchain', 'base/formal/lakefile.toml') }}
+      - name: Build the statements (trusted)
+        working-directory: base/formal
+        run: |
+          lake exe cache get
+          lake build
+      - name: Prepare the sandbox user
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin prover
+          chmod o+x "$HOME" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/base"
+          chmod -R o+rX "$HOME/.elan" base/formal
+      - name: Self-test the checker
+        if: github.event_name != 'pull_request'
+        env:
+          SANDBOX: '1'
+        run: node base/scripts/proof.mjs selftest
+      - name: Check the submitted proofs
+        if: github.event_name == 'pull_request'
+        env:
+          SANDBOX: '1'
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node base/scripts/proof.mjs pr --pr pr --base "$BASE_SHA" --author "$AUTHOR"

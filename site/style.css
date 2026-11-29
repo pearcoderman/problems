@@ -213,3 +213,14 @@ main.wide { max-width: 1200px; }
 .disclaimer { max-width: 56em; }
 .foot-links a, .foot-small a { color: var(--ink-2); }
 .foot-small { color: var(--muted); }
+
+/* sponsors */
+.sband { font-size: 0.88rem; color: var(--muted); margin: 12px 0 0; }
+.sband span { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.75rem; margin-right: 6px; }
+.pays { color: var(--ink-2); }
+.tiers { display: grid; gap: 12px; margin-top: 18px; }
+@media (min-width: 640px) { .tiers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tier h2 { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tier .price { font-family: var(--sans); font-size: 0.95rem; color: var(--muted); font-weight: 600; }
+.tier ul { margin: 0; padding-left: 1.2em; color: var(--ink-2); }
+.prose pre code.language-lean { font-size: 0.85rem; }

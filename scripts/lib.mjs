@@ -14,6 +14,8 @@ export const ATTEMPT_POINTS = { attempt: 1, reviewed: 10, 'machine-checked': 25,
 export const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const HANDLE_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 export const ATTEMPT_FILE_RE = /^attempts\/([a-z0-9-]+)\/([A-Za-z0-9-]+)-(\d{1,3})\.md$/;
+export const PROOF_FILE_RE = /^attempts\/([a-z0-9-]+)\/([A-Za-z0-9-]+)-(\d{1,3})\.lean$/;
+export const FORMAL_RE = /^[A-Z][A-Za-z0-9]*$/;
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const LIMITS = {
@@ -22,6 +24,7 @@ export const LIMITS = {
   summaryChars: 200,
   metaChars: 80,
   filesPerPr: 3,
+  proofBytes: 100_000,
 };
 
 export const PROBLEM_SECTIONS = ['The problem', 'Why it matters', 'What counts as progress', 'Known approaches'];
@@ -155,6 +158,10 @@ export function validateProblem(meta, body, where, fieldIds) {
   if (meta.added && !DATE_RE.test(meta.added)) e.push(`${where}: added must be YYYY-MM-DD`);
   if (meta.summary && meta.summary.length > 240) e.push(`${where}: summary is over 240 characters`);
   if (meta.tags && !Array.isArray(meta.tags)) e.push(`${where}: tags must be a [list]`);
+  if (meta.formal !== undefined) {
+    if (!FORMAL_RE.test(meta.formal)) e.push(`${where}: formal must be a Lean module name like RiemannHypothesis`);
+    else if (!fs.existsSync(path.join(ROOT, 'formal/Formal/Statements', meta.formal + '.lean'))) e.push(`${where}: formal/Formal/Statements/${meta.formal}.lean is missing`);
+  }
   const refs = meta.references;
   if (!Array.isArray(refs) || refs.length === 0) e.push(`${where}: needs at least one reference`);
   else for (const r of refs) {
@@ -205,13 +212,25 @@ export function validateAttempt(meta, body, where, problemIds, { trusted = false
 
 // ---------- pull request rules ----------
 // changes: [{ status: 'A'|'M'|'D'|..., path, content }]
-export function checkChanges(changes, problemIds, author) {
+export function checkChanges(changes, problemIds, author, formalById = {}) {
   const e = [];
+  const addedMd = new Set(changes.filter(c => c.status === 'A').map(c => c.path));
   if (!author || !HANDLE_RE.test(author)) e.push(`can't tell which account opened this pull request`);
   if (changes.length === 0) e.push('no files changed');
   if (changes.length > LIMITS.filesPerPr) e.push(`one pull request may add at most ${LIMITS.filesPerPr} attempt files`);
   for (const c of changes) {
     if (c.status !== 'A') { e.push(`${c.path}: pull requests may only add new attempt files (this one is ${c.status === 'D' ? 'deleted' : 'changed'}); open an issue for anything else`); continue; }
+    const pm = c.path.match(PROOF_FILE_RE);
+    if (pm) {
+      const [, problemId, handle] = pm;
+      const formal = formalById[problemId];
+      if (!formal) { e.push(`${c.path}: "${problemId}" has no formal statement, so it doesn't take .lean proofs`); continue; }
+      if (author && handle.toLowerCase() !== author.toLowerCase()) e.push(`${c.path}: file name must start with your handle "${author}"`);
+      if (!addedMd.has(c.path.replace(/\.lean$/, '.md'))) e.push(`${c.path}: add the matching .md write-up in the same pull request`);
+      if (Buffer.byteLength(c.content, 'utf8') > LIMITS.proofBytes) { e.push(`${c.path}: over ${LIMITS.proofBytes / 1000} KB`); continue; }
+      e.push(...checkLeanSource(c.content, formal).map(x => `${c.path}: ${x}`));
+      continue;
+    }
     if (!ATTEMPT_FILE_RE.test(c.path)) { e.push(`${c.path}: only attempts/<problem-id>/<your-handle>-<number>.md can be added in a pull request`); continue; }
     if (Buffer.byteLength(c.content, 'utf8') > LIMITS.attemptBytes) { e.push(`${c.path}: over ${LIMITS.attemptBytes / 1000} KB`); continue; }
     if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F‪-‮⁦-⁩]/.test(c.content)) e.push(`${c.path}: contains control or text-direction characters`);
@@ -241,4 +260,56 @@ export function changesFromDiff(diff) {
     else if (line.startsWith('\\ No newline')) continue;
   }
   return out.map(({ status, path: p, lines }) => ({ status, path: p, content: lines.join('\n') + '\n' }));
+}
+
+// ---------- Lean proofs ----------
+// A proof file must look like:
+//   import Mathlib                                  (optional, any Mathlib modules)
+//   import Formal.Statements.<Formal>
+//   theorem solution : Formal.Statements.<Formal>.statement := by ...
+// Anything that can run code while compiling, or cheat the checker, is refused here.
+// (The proof is also compiled without network as an unprivileged user, and checked
+// afterwards by a separate trusted Lean run: type must match, standard axioms only.)
+const LEAN_BANNED = [
+  ['sorry', 'sorry'], ['admit', 'admit'], ['axiom', 'new axioms'], ['unsafe', 'unsafe code'], ['partial', 'partial definitions'],
+  ['implemented_by', 'implemented_by'], ['extern', 'extern'], ['native_decide', 'native_decide'], ['ofReduceBool', 'ofReduceBool'],
+  ['run_cmd', 'run_cmd'], ['run_elab', 'run_elab'], ['run_meta', 'run_meta'], ['run_tac', 'run_tac'], ['#eval', '#eval'], ['#exit', '#exit'],
+  ['initialize', 'initialize'], ['builtin_initialize', 'initialize'], ['elab', 'elaborators'], ['elab_rules', 'elaborators'],
+  ['macro', 'macros'], ['macro_rules', 'macros'], ['syntax', 'new syntax'], ['declare_syntax_cat', 'new syntax'], ['notation', 'notation'],
+  ['infix', 'notation'], ['infixl', 'notation'], ['infixr', 'notation'], ['prefix', 'notation'], ['postfix', 'notation'],
+  ['set_option', 'set_option'], ['attribute', 'attributes'], ['opaque', 'opaque'], ['export', 'export'], ['debug', 'debug options'],
+  ['IO', 'IO'], ['Lean', 'Lean metaprogramming'], ['System', 'System'], ['private', 'private'], ['local', 'local'], ['scoped', 'scoped'],
+];
+
+export function stripLeanComments(src) {
+  let out = '', i = 0, depth = 0;
+  while (i < src.length) {
+    if (src.startsWith('/-', i)) { depth++; i += 2; continue; }
+    if (depth && src.startsWith('-/', i)) { depth--; i += 2; continue; }
+    if (depth) { if (src[i] === '\n') out += '\n'; i++; continue; }
+    if (src.startsWith('--', i)) { while (i < src.length && src[i] !== '\n') i++; continue; }
+    out += src[i++];
+  }
+  return depth ? null : out;
+}
+
+export function checkLeanSource(src, formal) {
+  const e = [];
+  if (/[^\x09\x0A\x0D\x20-\x7E\u00A0-\u2BFF\u{1D400}-\u{1D7FF}]/u.test(src) || /[\u200B-\u200F\u202A-\u202E\u2060-\u206F]/.test(src)) e.push('contains hidden or unusual characters');
+  const code = stripLeanComments(src);
+  if (code === null) { e.push('a /- comment -/ is not closed'); return e; }
+  if (/"/.test(code)) e.push('string literals are not allowed in proofs');
+  if (/@\[/.test(code)) e.push('attributes (@[...]) are not allowed in proofs');
+  if (/«|»/.test(code)) e.push('«quoted» names are not allowed in proofs');
+  const words = new Set(code.match(/#?[A-Za-z_][A-Za-z0-9_'!?]*/g) || []);
+  const seen = new Set();
+  for (const [w, label] of LEAN_BANNED) if (words.has(w) && !seen.has(label)) { seen.add(label); e.push(`${label} isn't allowed in proofs`); }
+  for (const w of words) if (/^(Lean|IO|System)\./.test(w)) { e.push(`${w.split('.')[0]} isn't allowed in proofs`); break; }
+  const imports = [...code.matchAll(/^\s*import\s+(\S+)/gm)].map(m => m[1]);
+  for (const m of imports) if (!(m === 'Mathlib' || m.startsWith('Mathlib.') || m === `Formal.Statements.${formal}`)) e.push(`can't import ${m} (only Mathlib and Formal.Statements.${formal})`);
+  if (!imports.includes(`Formal.Statements.${formal}`)) e.push(`must import Formal.Statements.${formal}`);
+  const thm = new RegExp(`^theorem\\s+solution\\s*:\\s*Formal\\.Statements\\.${formal}\\.statement\\s*:=`, 'm');
+  if (!thm.test(code)) e.push(`must contain: theorem solution : Formal.Statements.${formal}.statement := ...`);
+  if (/^\s*(namespace|section|end)\b/m.test(code)) e.push('namespace/section blocks are not allowed; keep everything at the top level');
+  return e;
 }

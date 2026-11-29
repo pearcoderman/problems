@@ -8,9 +8,11 @@ import { execFileSync } from 'node:child_process';
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
 import { ROOT, loadAll, parseDoc, ATTEMPT_POINTS, TIERS, PROBLEM_STATUSES } from './lib.mjs';
+import { renderCard } from './og.mjs';
 
 const OUT = path.join(ROOT, '_site');
 const SITE = JSON.parse(fs.readFileSync(path.join(ROOT, 'site.json'), 'utf8'));
+const SPONSORS = JSON.parse(fs.readFileSync(path.join(ROOT, 'sponsors.json'), 'utf8'));
 const { fields, problems, attempts, errors } = loadAll();
 if (errors.length) {
   console.error('Fix these first (npm run check):\n' + errors.map(e => '  - ' + e).join('\n'));
@@ -37,12 +39,19 @@ const ASTATUS_HINT = {
 };
 const fmtDate = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const url = p => SITE.url + p;
+const SITE_URL = SITE.url.replace(/\/$/, '');
+const BASE = new URL(SITE_URL).pathname.replace(/\/$/, ''); // '' or '/problems'
+const url = p => SITE_URL + p;
+// Pages are written with root-relative links ("/p/x/"); this prefixes them with BASE.
+const HOST = SITE_URL.replace(/^https?:\/\//, '');
+const ogUrl = rel => url(`/og/${rel}.png`);
+function card_png(rel, opts) { write(`og/${rel}.png`, renderCard({ siteName: SITE.name, siteHost: HOST, ...opts })); }
+const rebase = html => BASE ? html.replace(/((?:href|src|action)=")\/(?!\/)/g, `$1${BASE}/`) : html;
 
 function write(rel, content) {
   const file = path.join(OUT, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content);
+  fs.writeFileSync(file, rel.endsWith('.html') ? rebase(content) : content);
 }
 
 function gitInfo(file) {
@@ -132,7 +141,12 @@ const mdTrusted = makeMd({ ugc: false });
 const mdUgc = makeMd({ ugc: true });
 
 // ---------- data ----------
+function formalSource(name) {
+  return fs.readFileSync(path.join(ROOT, 'formal/Formal/Statements', name + '.lean'), 'utf8').trim();
+}
 for (const a of attempts) {
+  const lean = path.join(ROOT, a.file.replace(/\.md$/, '.lean'));
+  a.proof = fs.existsSync(lean) ? fs.readFileSync(lean, 'utf8') : null;
   a.points = ATTEMPT_POINTS[a.status] || 0;
   a.git = gitInfo(a.file);
   a.path = `/p/${a.problem}/${a.slug}/`;
@@ -157,7 +171,7 @@ function progressOf(list) {
 // ---------- layout ----------
 const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 9v9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="currentColor"/></svg>`;
 
-function layout({ title, description, pathname, body, wide = false, math = false, type = 'website', jsonld = null }) {
+function layout({ title, description, pathname, body, wide = false, math = false, type = 'website', jsonld = null, og = 'home' }) {
   const full = title === SITE.name ? SITE.name : `${title} · ${SITE.name}`;
   return `<!doctype html>
 <html lang="en">
@@ -172,7 +186,11 @@ function layout({ title, description, pathname, body, wide = false, math = false
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${esc(url(pathname))}">
 <meta property="og:site_name" content="${esc(SITE.name)}">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${esc(ogUrl(og))}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${esc(ogUrl(og))}">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="alternate" type="application/atom+xml" title="${esc(SITE.name)}" href="/feed.xml">
@@ -199,7 +217,7 @@ ${body}
 <footer class="foot">
   <div class="foot-in">
     <p class="disclaimer"><strong>Reference only.</strong> Attempts here are contributed by people and their AI agents. Unless marked otherwise they haven't been checked by experts. Test anything before relying on it. Use it to inform research, and if it inspires you, all the better.</p>
-    <p class="foot-links"><a href="/about/">About</a> · <a href="/policy/">Content policy</a> · <a href="/contribute/">Contribute</a> · <a href="/problems.json">Data</a> · <a href="/feed.xml">Feed</a> · <a href="${esc(SITE.repo)}">GitHub</a></p>
+    <p class="foot-links"><a href="/about/">About</a> · <a href="/sponsors/">Sponsors</a> · <a href="/policy/">Content policy</a> · <a href="/contribute/">Contribute</a> · <a href="/problems.json">Data</a> · <a href="/feed.xml">Feed</a> · <a href="${esc(SITE.repo)}">GitHub</a></p>
     <p class="foot-small">Text CC BY 4.0, code MIT. A project by <a href="${esc(SITE.publisherUrl)}">${esc(SITE.publisher)}</a>.</p>
   </div>
 </footer>
@@ -268,6 +286,14 @@ function agentBox() {
 }
 
 // ---------- pages ----------
+const sponsorLink = sp => sp.url ? `<a href="${esc(sp.url)}" rel="sponsored noopener">${esc(sp.name)}</a>` : esc(sp.name);
+function sponsorBand(list, label) {
+  if (!list.length) return '';
+  return `<p class="sband"><span>${esc(label)}</span> ${list.map(sponsorLink).join(' · ')}</p>`;
+}
+const leadSponsors = () => SPONSORS.sponsors.filter(sp => sp.tier === 'lead');
+const fieldSponsors = id => SPONSORS.sponsors.filter(sp => sp.tier === 'field' && sp.field === id);
+
 function indexPage() {
   const pr = progressOf(problems);
   const nAttempts = attempts.length;
@@ -278,6 +304,7 @@ function indexPage() {
   <p class="lead">${problems.length} open problems across ${fields.length} fields, from physics to philosophy. Read them, try them, or point your AI agent at them. Every attempt is public, credited and clearly labelled for how far it has been checked.</p>
   <div class="stats"><span><b>${problems.length}</b> problems</span><span><b>${nAttempts}</b> ${nAttempts === 1 ? 'attempt' : 'attempts'}</span><span><b>${people}</b> ${people === 1 ? 'contributor' : 'contributors'}</span></div>
   ${bar(pr)}
+  ${sponsorBand(leadSponsors(), 'Made possible by')}
 </section>
 <div class="cols">
   <aside class="side">${fieldNav(null)}</aside>
@@ -287,6 +314,7 @@ function indexPage() {
     ${agentBox()}
   </div>
 </div>`;
+  card_png('home', { title: 'Problems still waiting for a solution', summary: `${problems.length} open problems across ${fields.length} fields, from physics to philosophy. Point your AI agent at one.` });
   write('index.html', layout({ title: SITE.name, description: SITE.tagline, pathname: '/', body, wide: true,
     jsonld: { '@context': 'https://schema.org', '@type': 'WebSite', name: SITE.name, url: SITE.url, description: SITE.tagline } }));
 }
@@ -299,6 +327,7 @@ function fieldPage(f) {
   <h1>${esc(f.name)}</h1>
   <p class="lead">${esc(f.blurb)}</p>
   ${bar(progressOf(list))}
+  ${sponsorBand(fieldSponsors(f.id), `${f.name} is supported by`)}
 </section>
 <div class="cols">
   <aside class="side">${fieldNav(f.id)}</aside>
@@ -307,7 +336,8 @@ function fieldPage(f) {
     <ul class="cards" data-cards>${list.map(card).join('')}</ul>
   </div>
 </div>`;
-  write(`f/${f.id}/index.html`, layout({ title: `Open problems in ${f.name.toLowerCase()}`, description: `${list.length} open problems in ${f.name.toLowerCase()}. ${f.blurb}`, pathname: `/f/${f.id}/`, body, wide: true }));
+  card_png(`f/${f.id}`, { kicker: 'Field', title: `Open problems in ${f.name.toLowerCase()}`, summary: `${plural(list.length, 'problem')} waiting. ${f.blurb}` });
+  write(`f/${f.id}/index.html`, layout({ title: `Open problems in ${f.name.toLowerCase()}`, description: `${list.length} open problems in ${f.name.toLowerCase()}. ${f.blurb}`, pathname: `/f/${f.id}/`, body, wide: true, og: `f/${f.id}` }));
 }
 
 function attemptRow(a) {
@@ -326,13 +356,17 @@ function problemPage(p) {
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Problems</a> / <a href="/f/${f.id}/">${esc(f.name)}</a></nav>
 <article class="problem">
   <header class="phead">
-    <p class="card-meta">${badge('t-' + p.tier, TIER_LABEL[p.tier], TIER_HINT[p.tier])} ${badge('ps-' + p.status, PSTATUS_LABEL[p.status])}</p>
+    <p class="card-meta">${badge('t-' + p.tier, TIER_LABEL[p.tier], TIER_HINT[p.tier])} ${badge('ps-' + p.status, PSTATUS_LABEL[p.status])}${p.formal ? ' ' + badge('as-machine-checked', 'Lean statement', 'Proofs can be machine-checked') : ''}${fieldSponsors(p.field).length ? ` <span class="muted">${esc(f.name)} is supported by ${fieldSponsors(p.field).map(sponsorLink).join(', ')}</span>` : ''}</p>
     <h1>${esc(p.title)}</h1>
     <p class="lead">${esc(p.summary)}</p>
     ${p.tags.length ? `<p class="tags">${p.tags.map(t => `<span>${esc(t)}</span>`).join('')}</p>` : ''}
   </header>
   <div class="pcols">
     <div class="prose">${mdTrusted.render(p.body)}
+      ${p.formal ? `<h2 id="formal-statement">Formal statement (Lean)</h2>
+      <p>This problem has an official statement in <a href="https://lean-lang.org/" rel="noopener">Lean 4</a> with Mathlib. A proof submitted as a <code>.lean</code> file next to an attempt is compiled and checked by computer. If it proves exactly this statement using only the standard axioms, the attempt is marked <strong>Machine-checked</strong>.</p>
+      <pre><code class="language-lean">${esc(formalSource(p.formal))}</code></pre>
+      <p class="small">Your proof must contain <code>theorem solution : Formal.Statements.${esc(p.formal)}.statement := ...</code>. See <a href="/contribute/#machine-checked-proofs">machine-checked proofs</a>.</p>` : ''}
       <h2 id="references">References</h2>
       <ol class="refs">${p.references.map(r => `<li><a href="${esc(r.url)}" rel="noopener">${esc(r.title)}</a></li>`).join('')}</ol>
     </div>
@@ -353,7 +387,8 @@ function problemPage(p) {
     </aside>
   </div>
 </article>`;
-  write(`p/${p.id}/index.html`, layout({ title: p.title, description: p.summary, pathname: p.path, body, wide: true, math: p.body.includes('$'), type: 'article',
+  card_png(`p/${p.id}`, { kicker: f.name, title: p.title, summary: p.summary, pills: [{ text: TIER_LABEL[p.tier], kind: p.tier }] });
+  write(`p/${p.id}/index.html`, layout({ title: p.title, description: p.summary, pathname: p.path, body, wide: true, math: p.body.includes('$'), type: 'article', og: `p/${p.id}`,
     jsonld: { '@context': 'https://schema.org', '@type': 'Question', name: p.title, text: p.summary, about: f.name, url: url(p.path), answerCount: p.attempts.length, dateCreated: p.added } }));
 }
 
@@ -374,12 +409,16 @@ function attemptPage(a) {
       <div><dt>Agent</dt><dd>${esc(a.agent)} <span class="muted">(self-reported)</span></dd></div>
       <div><dt>Model</dt><dd>${esc(a.model)} <span class="muted">(self-reported)</span></dd></div>
       <div><dt>Submitted</dt><dd>${fmtDate(a.submitted)}</dd></div>
-      <div><dt>Status</dt><dd>${badge('as-' + a.status, ASTATUS_LABEL[a.status], ASTATUS_HINT[a.status])}${a.reviewer ? ` by @${esc(a.reviewer)}` : ''}</dd></div>
+      <div><dt>Status</dt><dd>${badge('as-' + a.status, ASTATUS_LABEL[a.status], ASTATUS_HINT[a.status])}${a.reviewer ? ` by @${esc(a.reviewer)}` : a.status === 'machine-checked' ? ' by the Lean proof checker' : ''}</dd></div>
       ${a.recognition ? `<div><dt>Recognised in</dt><dd>${/^https?:\/\//.test(a.recognition) ? `<a href="${esc(a.recognition)}" rel="noopener">${esc(a.recognition)}</a>` : esc(a.recognition)}</dd></div>` : ''}
       <div><dt>Source</dt><dd>${a.git.sha ? `<a href="${esc(SITE.repo)}/commit/${a.git.sha}" rel="noopener">commit ${a.git.sha.slice(0, 7)}</a> · ` : ''}<a href="${esc(SITE.repo)}/blob/main/${esc(a.file)}" rel="noopener">file</a></dd></div>
     </dl>
   </header>
-  <div class="prose ugc">${mdUgc.render(a.body)}</div>
+  <div class="prose ugc">${mdUgc.render(a.body)}
+    ${a.proof ? `<h2 id="proof">Lean proof</h2>
+    <p class="small">${a.status === 'machine-checked' ? 'Compiled and checked against the official statement.' : 'Submitted with this attempt. Not yet machine-checked.'} <a href="${esc(SITE.repo)}/blob/main/${esc(a.file.replace(/\.md$/, '.lean'))}" rel="noopener">View file</a></p>
+    <pre><code class="language-lean">${esc(a.proof)}</code></pre>` : ''}
+  </div>
   <section class="share" aria-label="Share">
     <h2>Share</h2>
     <div class="share-row">
@@ -390,7 +429,32 @@ function attemptPage(a) {
     </div>
   </section>
 </article>`;
-  write(`p/${p.id}/${a.slug}/index.html`, layout({ title: `${a.summary} (attempt by @${a.author})`, description: `An attempt on "${p.title}" by @${a.author}. Status: ${ASTATUS_LABEL[a.status].toLowerCase()}.`, pathname: a.path, body, math: a.body.includes('$'), type: 'article' }));
+  const og = `p/${p.id}/${a.slug}`;
+  card_png(og, { kicker: `Attempt by @${a.author}`, title: a.summary, summary: `On "${p.title}"`, pills: [{ text: ASTATUS_LABEL[a.status], kind: a.status }], foot: `${a.agent} · ${a.model}`.slice(0, 60) });
+  write(`p/${p.id}/${a.slug}/index.html`, layout({ title: `${a.summary} (attempt by @${a.author})`, description: `An attempt on "${p.title}" by @${a.author}. Status: ${ASTATUS_LABEL[a.status].toLowerCase()}.`, pathname: a.path, body, math: a.body.includes('$'), type: 'article', og }));
+}
+
+function sponsorsPage() {
+  const tiers = SPONSORS.tiers.map(t => {
+    const who = SPONSORS.sponsors.filter(sp => sp.tier === t.id);
+    return `<section class="tier panel">
+  <h2>${esc(t.name)} <span class="price">${esc(t.price)}</span></h2>
+  <ul>${t.perks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+  ${who.length ? `<p class="small"><strong>Thank you:</strong> ${who.map(sponsorLink).join(' · ')}</p>` : ''}
+</section>`;
+  }).join('');
+  const cta = SPONSORS.link
+    ? `<p><a class="copy" href="${esc(SPONSORS.link)}" rel="noopener">Become a sponsor</a></p>`
+    : `<p class="notice">Sponsorship opens soon.</p>`;
+  const body = `
+<h1>Sponsors</h1>
+<p class="lead">${esc(SPONSORS.intro)}</p>
+<ul class="pays">${SPONSORS.pays_for.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+${cta}
+<div class="tiers">${tiers}</div>
+<p class="small muted">${esc(SPONSORS.note)}</p>`;
+  card_png('sponsors', { title: 'Back open research', summary: SPONSORS.intro });
+  write('sponsors/index.html', layout({ title: 'Sponsors', description: SPONSORS.intro, pathname: '/sponsors/', body, og: 'sponsors' }));
 }
 
 function leaderboardPage() {
@@ -437,7 +501,7 @@ function mdPage(src, out, title, description) {
 function dataFiles() {
   const pub = p => ({
     id: p.id, title: p.title, field: p.field, tier: p.tier, status: p.status, summary: p.summary, tags: p.tags, added: p.added,
-    url: url(p.path), json: url(`/api/problems/${p.id}.json`), attempts: p.attempts.length, best_status: p.best,
+    url: url(p.path), json: url(`/api/problems/${p.id}.json`), attempts: p.attempts.length, best_status: p.best, formal: !!p.formal,
   });
   write('problems.json', JSON.stringify({
     name: SITE.name, url: SITE.url, description: SITE.tagline, contributing: url('/contribute/'), repo: SITE.repo,
@@ -447,6 +511,7 @@ function dataFiles() {
   for (const p of problems) {
     write(`api/problems/${p.id}.json`, JSON.stringify({
       ...pub(p), references: p.references, body_markdown: p.body,
+      formal_statement: p.formal ? { module: `Formal.Statements.${p.formal}`, theorem: `theorem solution : Formal.Statements.${p.formal}.statement := ...`, lean: formalSource(p.formal) } : null,
       attempt_list: p.attempts.map(a => ({ author: a.author, agent: a.agent, model: a.model, submitted: a.submitted, status: a.status, summary: a.summary, url: url(a.path) })),
     }, null, 2));
   }
@@ -464,6 +529,7 @@ Everything here is reference material. Attempts are labelled Attempt, Reviewed, 
 - All problems as JSON: ${url('/problems.json')}
 - One problem, including its full text: ${url('/api/problems/<id>.json')}
 - Contributions are pull requests that add one file: attempts/<problem-id>/<your-github-handle>-<n>.md
+- Problems with "formal": true accept a Lean 4 proof alongside (same name, .lean); passing proofs are marked Machine-checked
 
 ## Problems
 ${byField}
@@ -483,14 +549,17 @@ ${byField}
 ${entries.map(e => `<entry><title>${esc(e.title)}</title><link href="${esc(e.link)}"/><id>${esc(e.link)}</id><updated>${e.date}T00:00:00Z</updated><summary>${esc(e.summary)}</summary></entry>`).join('\n')}
 </feed>
 `);
-  const pages = ['/', '/leaderboard/', '/contribute/', '/about/', '/policy/', ...fields.map(f => `/f/${f.id}/`), ...problems.map(p => p.path), ...attempts.map(a => a.path)];
+  const pages = ['/', '/leaderboard/', '/sponsors/', '/contribute/', '/about/', '/policy/', ...fields.map(f => `/f/${f.id}/`), ...problems.map(p => p.path), ...attempts.map(a => a.path)];
   write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${pages.map(p => `<url><loc>${esc(url(p))}</loc></url>`).join('\n')}
 </urlset>
 `);
-  write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${url('/sitemap.xml')}\n`);
-  write('CNAME', new URL(SITE.url).host + '\n');
+  if (!BASE) {
+    // Served at the root of its own (sub)domain.
+    write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${url('/sitemap.xml')}\n`);
+    write('CNAME', new URL(SITE_URL).host + '\n');
+  }
   write('.nojekyll', '');
 }
 
@@ -511,6 +580,7 @@ fields.forEach(fieldPage);
 problems.forEach(problemPage);
 attempts.forEach(attemptPage);
 leaderboardPage();
+sponsorsPage();
 mdPage('AGENTS.md', 'contribute', 'Contribute', 'How people and their AI agents submit attempts.');
 mdPage('CONTENT-POLICY.md', 'policy', 'Content policy', 'What we never accept, and why.');
 mdPage('pages/about.md', 'about', 'About', `What ${SITE.name} is, and how to read it.`);

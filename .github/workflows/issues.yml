@@ -1,0 +1,27 @@
+name: Issues
+# Keeps one issue per problem in sync with problems/. Runs only on main (trusted).
+on:
+  push:
+    branches: [main]
+    paths: ['problems/**', 'fields.json', 'site.json', 'scripts/sync-issues.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: issues
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/sync-issues.mjs --apply
+        env:
+          GH_TOKEN: ${{ github.token }}

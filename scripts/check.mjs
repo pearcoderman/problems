@@ -35,7 +35,8 @@ if (!args.includes('--pr')) {
     }
     changes.push({ status, path: p, content });
   }
-  report(checkChanges(changes, new Set(problems.map(p => p.id)), author), `${changes.length} file(s) look good`);
+  const formalById = Object.fromEntries(problems.filter(p => p.formal).map(p => [p.id, p.formal]));
+  report(checkChanges(changes, new Set(problems.map(p => p.id)), author, formalById), `${changes.length} file(s) look good`);
 }
 
 function report(errs, okMsg) {

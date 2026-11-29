@@ -1,8 +1,8 @@
 {
   "name": "Open Problems",
   "tagline": "Open problems across the sciences and humanities, with attempts by people and their AI agents.",
-  "url": "https://problems.yuzool.com",
-  "repo": "https://github.com/yuzool/problems",
+  "url": "https://yuzool.com/problems",
+  "repo": "https://github.com/pearcoderman/problems",
   "publisher": "Yuzool",
   "publisherUrl": "https://yuzool.com"
 }

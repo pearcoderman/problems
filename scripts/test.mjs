@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { ROOT, parseDoc, checkChanges, changesFromDiff, loadAll } from './lib.mjs';
+import { ROOT, parseDoc, checkChanges, changesFromDiff, loadAll, checkLeanSource } from './lib.mjs';
 
 let passed = 0;
 const t = (name, fn) => { try { fn(); passed++; } catch (e) { console.error(`✗ ${name}\n  ${e.message}`); process.exitCode = 1; } };
@@ -78,6 +78,48 @@ t('reads added files from a diff', () => {
   assert.equal(ch[1].status, 'M');
 });
 
+// ---------- Lean proofs (text checks; compiling happens in CI) ----------
+const formalById = Object.fromEntries(problems.filter(p => p.formal).map(p => [p.id, p.formal]));
+const okProof = 'import Mathlib\nimport Formal.Statements.UnionClosedSets\n\ntheorem solution : Formal.Statements.UnionClosedSets.statement := by\n  intro a b c d e\n  exact foo\n';
+const UC = 'attempts/union-closed-sets/octo-cat-1';
+const ucMd = good({ problem: 'union-closed-sets' });
+t('fixture proofs pass the text checks', () => {
+  for (const f of ['pass', 'sneaky-axiom', 'broken']) assert.deepEqual(checkLeanSource(fs.readFileSync(path.join(ROOT, 'formal/fixtures', f + '.lean'), 'utf8'), 'SelfTest'), [], f);
+});
+t('accepts a proof with its write-up', () => assert.deepEqual(checkChanges([A(UC + '.md', ucMd), A(UC + '.lean', okProof)], ids, 'octo-cat', formalById), []));
+t('proof needs a write-up and a formal problem', () => {
+  assert.ok(checkChanges([A(UC + '.lean', okProof)], ids, 'octo-cat', formalById).some(e => e.includes('matching .md')));
+  assert.ok(checkChanges([A('attempts/hubble-tension/octo-cat-1.lean', okProof), A(P, good())], ids, 'octo-cat', formalById).some(e => e.includes('no formal statement')));
+});
+t('refuses cheating and code that runs', () => {
+  const bad = [
+    'theorem solution : Formal.Statements.UnionClosedSets.statement := by sorry',
+    'axiom cheat : False\ntheorem solution : Formal.Statements.UnionClosedSets.statement := cheat.elim',
+    'theorem solution : Formal.Statements.UnionClosedSets.statement := by native_decide',
+    '#eval IO.println 1',
+    'run_cmd Lean.logInfo 1',
+    'macro "x" : tactic => `(tactic| sorry)',
+    'elab "x" : tactic => pure ()',
+    'set_option debug.skipKernelTC true',
+    '@[implemented_by x] def y := 1',
+    'initialize foo : Nat ← pure 1',
+    'def s := "hi"',
+    'import Lean.Elab',
+    'namespace X\nend X',
+    'theorem solution : Formal.Statements.UnionClosedSets.statement := by\n  exact Lean.ofReduceBool _ _ rfl',
+    'def statement := True\ntheorem solution : statement := trivial',
+    'theorem solution : Formal.Statements.UnionClosedSets.statement := by\n  exact h \u202E',
+    '/- unclosed comment',
+  ];
+  for (const b of bad) {
+    const src = 'import Formal.Statements.UnionClosedSets\n' + b + (b.includes('theorem solution') ? '' : '\ntheorem solution : Formal.Statements.UnionClosedSets.statement := by\n  exact foo') + '\n';
+    assert.ok(checkLeanSource(src, 'UnionClosedSets').length > 0, 'should refuse: ' + b);
+  }
+});
+t('comments do not trip the checks', () => {
+  assert.deepEqual(checkLeanSource(okProof + '-- no sorry here\n/- nor #eval here -/\n', 'UnionClosedSets'), []);
+});
+
 // ---------- the whole repo ----------
 t('repo checks pass', () => { execFileSync('node', [path.join(ROOT, 'scripts/check.mjs')], { stdio: 'pipe' }); });
 
@@ -85,7 +127,9 @@ t('repo checks pass', () => { execFileSync('node', [path.join(ROOT, 'scripts/che
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'problems-test-'));
 try {
   for (const d of ['problems', 'pages', 'site', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
-  for (const f of ['fields.json', 'site.json', 'AGENTS.md', 'CONTENT-POLICY.md']) fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
+  fs.cpSync(path.join(ROOT, 'formal'), path.join(tmp, 'formal'), { recursive: true, filter: f => !f.includes('.lake') });
+  fs.cpSync(path.join(ROOT, 'og-fonts'), path.join(tmp, 'og-fonts'), { recursive: true });
+  for (const f of ['fields.json', 'site.json', 'sponsors.json', 'AGENTS.md', 'CONTENT-POLICY.md']) fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
   fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'));
   const nasty = good({ summary: '"><img src=x onerror=alert(1)> table' }, `## Approach
 
@@ -115,6 +159,9 @@ None.
 `);
   fs.mkdirSync(path.join(tmp, 'attempts/hubble-tension'), { recursive: true });
   fs.writeFileSync(path.join(tmp, 'attempts/hubble-tension/octo-cat-1.md'), nasty);
+  fs.mkdirSync(path.join(tmp, 'attempts/union-closed-sets'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, UC + '.md'), ucMd.replace('author: octo-cat', 'author: octo-cat\nstatus: machine-checked'));
+  fs.writeFileSync(path.join(tmp, UC + '.lean'), okProof + '-- <script>alert(1)</script>\n');
   execFileSync('node', [path.join(tmp, 'scripts/build.mjs')], { cwd: tmp, stdio: 'pipe' });
   const html = fs.readFileSync(path.join(tmp, '_site/p/hubble-tension/octo-cat-1/index.html'), 'utf8');
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
@@ -138,6 +185,22 @@ None.
     assert.ok(lb.includes('@octo-cat'));
     const pj = JSON.parse(fs.readFileSync(path.join(tmp, '_site/api/problems/hubble-tension.json'), 'utf8'));
     assert.equal(pj.attempt_list.length, 1);
+  });
+  t('links are rebased under the site path', () => {
+    const base = new URL(JSON.parse(fs.readFileSync(path.join(ROOT, 'site.json'), 'utf8')).url).pathname.replace(/\/$/, '');
+    if (base) { assert.ok(html.includes(`href="${base}/assets/style.css`)); assert.ok(!/href="\/p\//.test(html)); }
+  });
+  t('share cards and sponsors page are built', () => {
+    for (const f of ['og/home.png', 'og/p/hubble-tension.png', 'og/p/hubble-tension/octo-cat-1.png', 'sponsors/index.html']) assert.ok(fs.existsSync(path.join(tmp, '_site', f)), f);
+    assert.ok(html.includes('og/p/hubble-tension/octo-cat-1.png'));
+    assert.equal(fs.readFileSync(path.join(tmp, '_site/og/home.png')).subarray(1, 4).toString(), 'PNG');
+  });
+  t('proofs are shown escaped and labelled', () => {
+    const ph = fs.readFileSync(path.join(tmp, '_site/p/union-closed-sets/octo-cat-1/index.html'), 'utf8');
+    assert.ok(ph.includes('Lean proof') && ph.includes('by the Lean proof checker'));
+    assert.ok(ph.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && !ph.includes('<script>alert(1)'));
+    const pp = fs.readFileSync(path.join(tmp, '_site/p/union-closed-sets/index.html'), 'utf8');
+    assert.ok(pp.includes('Formal statement (Lean)'));
   });
   if (process.env.KEEP) console.log('kept build at', tmp + '/_site');
 } finally {

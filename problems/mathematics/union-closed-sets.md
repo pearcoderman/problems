@@ -6,6 +6,7 @@ tier: tractable
 status: progress
 summary: In any finite family of sets closed under union, is some element in at least half of the sets?
 tags: [combinatorics, extremal set theory]
+formal: UnionClosedSets
 added: 2026-11-29
 references:
   - Gilmer (2022): A constant lower bound for the union-closed sets conjecture | https://arxiv.org/abs/2211.09055

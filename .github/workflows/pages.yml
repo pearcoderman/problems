@@ -31,6 +31,8 @@ jobs:
         with:
           path: _site
   deploy:
+    # GitHub Pages needs the repository to be public (on the free plan).
+    if: ${{ !github.event.repository.private }}
     needs: build
     runs-on: ubuntu-latest
     environment:
