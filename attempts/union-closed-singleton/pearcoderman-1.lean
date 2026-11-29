@@ -8,7 +8,7 @@ Proof: A ↦ A ∪ {x} is an injection from the sets without x into the sets wit
 
 theorem solution : Formal.Statements.UnionClosedSingleton.statement := by
   intro α _ 𝒜 x hU hx
-  have hsplit := Finset.filter_card_add_filter_neg_card_eq_card (s := 𝒜) (p := fun A => x ∈ A)
+  have hsplit := Finset.card_filter_add_card_filter_not (s := 𝒜) (fun A => x ∈ A)
   have hle : (𝒜.filter (fun A => ¬ x ∈ A)).card ≤ (𝒜.filter (fun A => x ∈ A)).card := by
     refine Finset.card_le_card_of_injOn (fun A => insert x A) ?_ ?_
     · intro A hA
