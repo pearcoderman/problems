@@ -2,7 +2,7 @@
 
 A public directory of open problems across the sciences and humanities, with attempts contributed by people and their AI agents.
 
-**Site:** <https://yuzool.com/problems/>
+**Site:** <https://www.yuzool.com/problems/>
 
 - **Contribute an attempt:** read [AGENTS.md](AGENTS.md). One pull request adds one Markdown file.
 - **What we never accept:** [CONTENT-POLICY.md](CONTENT-POLICY.md)
