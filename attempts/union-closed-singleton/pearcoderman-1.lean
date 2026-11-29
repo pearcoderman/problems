@@ -21,7 +21,7 @@ theorem solution : Formal.Statements.UnionClosedSingleton.statement := by
       simpa using h2
     · intro A hA B hB hAB
       simp only [Finset.mem_coe, Finset.mem_filter] at hA hB
-      have h : (insert x A).erase x = (insert x B).erase x := by rw [hAB]
+      have hAB' : insert x A = insert x B := hAB
+      have h : (insert x A).erase x = (insert x B).erase x := by rw [hAB']
       rwa [Finset.erase_insert hA.2, Finset.erase_insert hB.2] at h
-  simp only at hsplit
   omega
