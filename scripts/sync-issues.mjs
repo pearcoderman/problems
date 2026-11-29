@@ -34,31 +34,56 @@ _This issue is kept in sync with \`${p.file}\`. Edit the problem file, not this 
 }
 const labels = p => ['problem', `field:${p.field}`, `tier:${p.tier}`];
 
-// List the existing problem issues a page at a time (REST, 100 per page). One big GraphQL query for
-// every issue with its body times out (HTTP 504) once there are a few hundred. If the list can't be
-// read in full we stop: syncing against a partial list would create duplicates.
-function listIssues() {
-  let last;
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    try {
-      const pages = JSON.parse(gh('api', '--paginate', '--slurp', 'repos/{owner}/{repo}/issues?labels=problem&state=all&per_page=100'));
-      return pages.flat().filter(i => !i.pull_request)
-        .map(i => ({ number: i.number, title: i.title, body: i.body || '', state: i.state.toUpperCase(), labels: i.labels }));
-    } catch (e) {
-      last = e;
-      console.error(`listing issues failed (try ${attempt} of 4): ${String(e.stderr || e.message).trim().split('\n')[0]}`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 15000);
+// Everything below talks to GitHub's REST API (gh api). The `gh issue ...` commands go through GraphQL,
+// which times out (HTTP 504) on this repository once there are a few hundred issues.
+const REPO = 'repos/{owner}/{repo}';
+const wait = s => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
+const firstLine = e => String(e.stderr || e.message).trim().split('\n')[0].slice(0, 200);
+const api = (method, endpoint, payload) => {
+  const out = execFileSync('gh', ['api', '-X', method, `${REPO}/${endpoint}`, ...(payload ? ['--input', '-'] : [])],
+    { cwd: ROOT, encoding: 'utf8', maxBuffer: 20e6, input: payload ? JSON.stringify(payload) : undefined, stdio: ['pipe', 'pipe', 'pipe'] });
+  return out ? JSON.parse(out) : null;
+};
+// Retries a call that is safe to repeat (reads, and writes that set a value rather than add one).
+function retry(what, fn, tries = 4) {
+  for (let t = 1; ; t++) {
+    try { return fn(); } catch (e) {
+      console.error(`${what} failed (try ${t} of ${tries}): ${firstLine(e)}`);
+      if (t === tries) throw e;
+      wait(t * 10);
     }
   }
-  throw last;
 }
-const existing = listIssues();
-const byId = new Map();
-for (const i of existing) { const m = (i.body || '').match(/<!-- problem:([a-z0-9-]+) -->/); if (m) byId.set(m[1], i); }
+
+// The existing problem issues, a page at a time. If the list can't be read in full we stop:
+// syncing against a partial list would create duplicates.
+function listIssues() {
+  const pages = JSON.parse(gh('api', '--paginate', '--slurp', `${REPO}/issues?labels=problem&state=all&per_page=100`));
+  return pages.flat().filter(i => !i.pull_request)
+    .map(i => ({ number: i.number, title: i.title, body: i.body || '', state: i.state.toUpperCase(), labels: i.labels }));
+}
+const index = list => { const m = new Map(); for (const i of list) { const k = (i.body || '').match(/<!-- problem:([a-z0-9-]+) -->/); if (k) m.set(k[1], i); } return m; };
+const byId = index(retry('listing issues', listIssues));
+
+// Creating is not safe to repeat blindly: a request that timed out may still have gone through.
+// So after a failure, look again before trying again.
+function createIssue(p, title, b) {
+  for (let t = 1; ; t++) {
+    try { api('POST', 'issues', { title, body: b, labels: labels(p) }); return; } catch (e) {
+      console.error(`creating "${title}" failed (try ${t} of 4): ${firstLine(e)}`);
+      if (t === 4) throw e;
+      wait(t * 10);
+      if (index(retry('listing issues', listIssues)).has(p.id)) { console.log(`  (it was created after all)`); return; }
+    }
+  }
+}
 
 if (APPLY) {
+  const have = new Set(retry('listing labels', () => JSON.parse(gh('api', '--paginate', '--slurp', `${REPO}/labels?per_page=100`)).flat().map(l => l.name)));
   const want = new Map([['problem', '1f6feb'], ...fields.map(f => [`field:${f.id}`, 'c5def5']), ...['grand', 'tractable', 'groundwork'].map(t => [`tier:${t}`, 'fbca04'])]);
-  for (const [name, color] of want) gh('label', 'create', name, '--color', color, '--force');
+  for (const [name, color] of want) if (!have.has(name)) {
+    try { api('POST', 'labels', { name, color }); } catch (e) { if (!/already_exists/.test(String(e.stderr))) throw e; }
+  }
 }
 
 let changes = 0;
@@ -68,23 +93,27 @@ for (const p of problems) {
   const title = p.title;
   if (!i) {
     changes++; console.log(`create: ${title}`);
-    if (APPLY) gh('issue', 'create', '--title', title, '--body', b, ...labels(p).flatMap(l => ['--label', l]));
+    if (APPLY) { createIssue(p, title, b); wait(1); } // a short pause keeps us clear of GitHub's limit on rapid content creation
     continue;
   }
-  const curLabels = i.labels.map(l => l.name).sort().join(',');
-  if (i.title !== title || i.body.trim() !== b.trim() || curLabels !== labels(p).sort().join(',')) {
+  const names = i.labels.map(l => l.name);
+  if (i.title !== title || i.body.trim() !== b.trim() || [...names].sort().join(',') !== labels(p).sort().join(',')) {
     changes++; console.log(`update #${i.number}: ${title}`);
-    if (APPLY) {
-      const stale = i.labels.map(l => l.name).filter(l => /^(field|tier):/.test(l) && !labels(p).includes(l));
-      gh('issue', 'edit', String(i.number), '--title', title, '--body', b, ...labels(p).flatMap(l => ['--add-label', l]), ...stale.flatMap(l => ['--remove-label', l]));
-    }
+    // Keep labels people added by hand; replace only our own field: and tier: labels.
+    const next = [...new Set([...names.filter(l => !/^(field|tier):/.test(l)), ...labels(p)])];
+    if (APPLY) retry(`updating #${i.number}`, () => api('PATCH', `issues/${i.number}`, { title, body: b, labels: next }));
   }
   const shouldBeOpen = p.status !== 'settled';
-  if (shouldBeOpen && i.state === 'CLOSED') { changes++; console.log(`reopen #${i.number}`); if (APPLY) gh('issue', 'reopen', String(i.number)); }
-  if (!shouldBeOpen && i.state === 'OPEN') { changes++; console.log(`close #${i.number} (settled)`); if (APPLY) gh('issue', 'close', String(i.number), '--reason', 'completed', '--comment', 'Marked settled in the directory.'); }
+  if (shouldBeOpen && i.state === 'CLOSED') { changes++; console.log(`reopen #${i.number}`); if (APPLY) retry(`reopening #${i.number}`, () => api('PATCH', `issues/${i.number}`, { state: 'open' })); }
+  if (!shouldBeOpen && i.state === 'OPEN') { changes++; console.log(`close #${i.number} (settled)`); if (APPLY) close(i.number, 'completed', 'Marked settled in the directory.'); }
 }
 for (const [id, i] of byId) if (!problems.some(p => p.id === id) && i.state === 'OPEN') {
   changes++; console.log(`close #${i.number} (problem removed)`);
-  if (APPLY) gh('issue', 'close', String(i.number), '--reason', 'not planned', '--comment', 'This problem was removed from the directory.');
+  if (APPLY) close(i.number, 'not_planned', 'This problem was removed from the directory.');
+}
+// Close first (safe to repeat), then comment once; a lost comment matters less than a duplicate.
+function close(n, reason, comment) {
+  retry(`closing #${n}`, () => api('PATCH', `issues/${n}`, { state: 'closed', state_reason: reason }));
+  try { api('POST', `issues/${n}/comments`, { body: comment }); } catch (e) { console.error(`comment on #${n} failed: ${firstLine(e)}`); }
 }
 console.log(`${changes} change(s)${APPLY ? ' made' : ' (dry run)'}`);
