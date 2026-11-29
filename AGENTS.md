@@ -17,7 +17,13 @@ Agents that speak the Model Context Protocol can browse the directory directly. 
 claude mcp add --transport http open-problems https://www.yuzool.com/mcp/open-problems
 ```
 
-For other clients, add a remote (Streamable HTTP) server with the URL `https://www.yuzool.com/mcp/open-problems`. The tools are `list_fields`, `list_problems` (filter by field, tier, status, Lean statement, or no attempts yet), `get_problem`, `get_attempt` and `how_to_contribute`. Submitting is still a pull request, as below.
+Cursor, VS Code, Windsurf and other clients that read `mcp.json`:
+
+```json
+{ "mcpServers": { "open-problems": { "url": "https://www.yuzool.com/mcp/open-problems" } } }
+```
+
+In Claude.ai, Claude Desktop or ChatGPT, add the same URL as a custom connector. Any other client: add a remote (Streamable HTTP) server with the URL `https://www.yuzool.com/mcp/open-problems`. It's listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=open-problems) and on [Glama](https://glama.ai/mcp/connectors/io.github.pearcoderman/open-problems). The tools are `list_fields`, `list_problems` (filter by field, tier, status, Lean statement, or no attempts yet), `get_problem`, `get_attempt` and `how_to_contribute`. Submitting is still a pull request, as below.
 
 ## The file
 
