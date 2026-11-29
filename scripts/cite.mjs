@@ -209,7 +209,12 @@ async function main() {
     const only = args[1] ? new Set(args[1].split(',')) : null;
     for (const p of loadAll().problems.filter(p => !only || only.has(p.id))) docs.push({ name: p.file, markdown: p.references.map(r => `- [${r.title}](${r.url})`).join('\n') });
   } else {
-    for (const f of args) docs.push({ name: f, markdown: parseDoc(fs.readFileSync(f, 'utf8')).body });
+    for (const f of args) {
+      const { meta, body } = parseDoc(fs.readFileSync(f, 'utf8'));
+      // A problem file keeps its sources in front matter; check those as well as the body.
+      const refs = (Array.isArray(meta.references) ? meta.references : []).map(parseRef).filter(r => r.url).map(r => `- [${r.title}](${r.url})`);
+      docs.push({ name: f, markdown: [body, ...refs].join('\n') });
+    }
   }
   if (!docs.length) { summary(['No attempts to check citations for.']); return 0; }
   const lines = ['## Citation check', ''];
