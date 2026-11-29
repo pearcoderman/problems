@@ -1,5 +1,4 @@
 {
-  "link": null,
   "intro": "Open Problems is free, open and has no ads. Sponsors keep it that way.",
   "pays_for": [
     "Time to review attempts and keep the problem list accurate and well sourced",
@@ -8,11 +7,21 @@
     "Hosting as traffic grows"
   ],
   "tiers": [
-    { "id": "supporter", "name": "Supporter", "price": "Any amount", "perks": ["Our thanks, and your name on this page if you'd like"] },
-    { "id": "backer", "name": "Backer", "price": "$250 one-time", "perks": ["Your name or organisation, with a link, on this page"] },
-    { "id": "field", "name": "Field sponsor", "price": "$2,500 a year", "perks": ["\"Supported by\" credit on one field's page and its problems", "One sponsor per field"] },
-    { "id": "lead", "name": "Lead sponsor", "price": "$10,000 a year", "perks": ["\"Made possible by\" credit on the home page", "A short report every quarter on problems, attempts and reviews"] }
+    { "id": "supporter", "name": "Supporter", "price": "You choose, from $5", "link": null,
+      "perks": ["Your name, or your organisation's, listed on this page for a year"] },
+    { "id": "backer", "name": "Backer", "price": "$250, one-time", "link": null,
+      "perks": ["Your name or organisation, with a link to your website, on this page for a year"] },
+    { "id": "field", "name": "Field sponsor", "price": "$2,500 a year", "link": null,
+      "perks": ["\"Supported by\" credit, with a link, on one field's page and on every problem in it", "One sponsor per field"] },
+    { "id": "lead", "name": "Lead sponsor", "price": "$10,000 a year", "link": null,
+      "perks": ["\"Made possible by\" credit, with a link, on the home page and this page", "A short report every quarter on problems, attempts and reviews"] }
   ],
-  "sponsors": [],
-  "note": "Sponsors have no say over which attempts are published or how they are labelled."
+  "terms": [
+    "Sponsorship is a purchase of credit on this site. It is not a donation and is not tax-deductible.",
+    "Credit appears within two working days of payment. Yearly tiers renew each year until you cancel; cancel any time from the link in your receipt email.",
+    "Field sponsorships are one per field. If the field you choose is already taken, we'll offer another or refund you in full.",
+    "We may decline a sponsor whose business conflicts with our content policy, and refund in full.",
+    "Sponsors have no say over which attempts are published or how they are labelled."
+  ],
+  "sponsors": []
 }

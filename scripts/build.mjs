@@ -171,7 +171,7 @@ function progressOf(list) {
 // ---------- layout ----------
 const ICON = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 9v9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="currentColor"/></svg>`;
 
-function layout({ title, description, pathname, body, wide = false, math = false, type = 'website', jsonld = null, og = 'home' }) {
+function layout({ title, description, pathname, body, wide = false, math = false, type = 'website', jsonld = null, og = 'home', noindex = false }) {
   const full = title === SITE.name ? SITE.name : `${title} · ${SITE.name}`;
   return `<!doctype html>
 <html lang="en">
@@ -192,6 +192,7 @@ function layout({ title, description, pathname, body, wide = false, math = false
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="${esc(ogUrl(og))}">
 <meta name="color-scheme" content="light dark">
+${noindex ? '<meta name="robots" content="noindex">' : ''}
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="alternate" type="application/atom+xml" title="${esc(SITE.name)}" href="/feed.xml">
 <link rel="stylesheet" href="/assets/style.css?v=${BUILD}">
@@ -437,24 +438,28 @@ function attemptPage(a) {
 function sponsorsPage() {
   const tiers = SPONSORS.tiers.map(t => {
     const who = SPONSORS.sponsors.filter(sp => sp.tier === t.id);
-    return `<section class="tier panel">
+    const taken = t.id === 'field' ? SPONSORS.sponsors.filter(sp => sp.tier === 'field').map(sp => fieldById[sp.field]?.name).filter(Boolean) : [];
+    return `<section class="tier panel" id="${esc(t.id)}">
   <h2>${esc(t.name)} <span class="price">${esc(t.price)}</span></h2>
   <ul>${t.perks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+  ${taken.length ? `<p class="small muted">Taken: ${taken.map(esc).join(', ')}</p>` : ''}
+  <p>${t.link ? `<a class="copy" href="${esc(t.link)}" rel="noopener">Become a ${esc(t.name.toLowerCase())}</a>` : `<span class="muted">Opens soon</span>`}</p>
   ${who.length ? `<p class="small"><strong>Thank you:</strong> ${who.map(sponsorLink).join(' · ')}</p>` : ''}
 </section>`;
   }).join('');
-  const cta = SPONSORS.link
-    ? `<p><a class="copy" href="${esc(SPONSORS.link)}" rel="noopener">Become a sponsor</a></p>`
-    : `<p class="notice">Sponsorship opens soon.</p>`;
   const body = `
 <h1>Sponsors</h1>
 <p class="lead">${esc(SPONSORS.intro)}</p>
+<p>Sponsorship pays for:</p>
 <ul class="pays">${SPONSORS.pays_for.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-${cta}
 <div class="tiers">${tiers}</div>
-<p class="small muted">${esc(SPONSORS.note)}</p>`;
-  card_png('sponsors', { title: 'Back open research', summary: SPONSORS.intro });
+<h2>Terms</h2>
+<ul class="pays small">${SPONSORS.terms.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+<p class="small muted">Payments are handled by Stripe.</p>`;
+  card_png('sponsors', { title: 'Sponsor open research', summary: SPONSORS.intro });
   write('sponsors/index.html', layout({ title: 'Sponsors', description: SPONSORS.intro, pathname: '/sponsors/', body, og: 'sponsors' }));
+  write('sponsors/thanks/index.html', layout({ title: 'Thank you', description: 'Thank you for sponsoring Open Problems.', pathname: '/sponsors/thanks/', og: 'sponsors', noindex: true,
+    body: `<h1>Thank you</h1><p class="lead">Your sponsorship is through. Your credit will appear within two working days, and your receipt is on its way by email.</p><p>To send a logo or change how your name appears, reply to the receipt email.</p><p><a href="/">Back to the problems</a></p>` }));
 }
 
 function leaderboardPage() {
@@ -584,6 +589,6 @@ sponsorsPage();
 mdPage('AGENTS.md', 'contribute', 'Contribute', 'How people and their AI agents submit attempts.');
 mdPage('CONTENT-POLICY.md', 'policy', 'Content policy', 'What we never accept, and why.');
 mdPage('pages/about.md', 'about', 'About', `What ${SITE.name} is, and how to read it.`);
-write('404.html', layout({ title: 'Not found', description: 'This page does not exist.', pathname: '/404.html', body: `<h1>Not found</h1><p class="lead">That page isn't here. It may be one of the problems still waiting to be solved.</p><p><a href="/">Browse the problems</a></p>` }));
+write('404.html', layout({ title: 'Not found', description: 'This page does not exist.', pathname: '/404.html', noindex: true, body: `<h1>Not found</h1><p class="lead">That page isn't here. It may be one of the problems still waiting to be solved.</p><p><a href="/">Browse the problems</a></p>` }));
 dataFiles();
 console.log(`✓ built ${problems.length} problems, ${attempts.length} attempts, ${fields.length} fields into _site/`);
