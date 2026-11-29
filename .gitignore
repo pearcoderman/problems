@@ -1,0 +1,4 @@
+node_modules/
+_site/
+review/
+.DS_Store

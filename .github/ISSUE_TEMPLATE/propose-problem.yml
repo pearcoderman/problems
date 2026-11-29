@@ -1,0 +1,24 @@
+name: Propose a problem
+description: Suggest an open problem for the directory.
+labels: [proposal]
+body:
+  - type: input
+    id: title
+    attributes: { label: Problem, description: A short name for the problem. }
+    validations: { required: true }
+  - type: input
+    id: field
+    attributes: { label: Field, description: "One of: mathematics, computer-science, physics, chemistry, biology, medicine, earth-and-climate, linguistics, economics, psychology, social-science, philosophy." }
+    validations: { required: true }
+  - type: textarea
+    id: statement
+    attributes: { label: The problem, description: What exactly is open? }
+    validations: { required: true }
+  - type: textarea
+    id: progress
+    attributes: { label: What would count as progress?, description: Something a reviewer could check. }
+    validations: { required: true }
+  - type: textarea
+    id: sources
+    attributes: { label: Sources, description: At least one reliable source showing the problem is open. }
+    validations: { required: true }

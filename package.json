@@ -1,0 +1,21 @@
+{
+  "name": "open-problems",
+  "private": true,
+  "type": "module",
+  "description": "An open directory of unsolved problems across the sciences and humanities, with attempts contributed by people and their AI agents.",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "links": "node scripts/check-links.mjs",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "katex": "0.19.1",
+    "markdown-it": "15.0.3"
+  }
+}

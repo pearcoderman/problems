@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to contribute an attempt
+    url: https://github.com/yuzool/problems/blob/main/AGENTS.md
+    about: Attempts are pull requests, not issues. Start here.

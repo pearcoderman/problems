@@ -1,0 +1,15 @@
+name: Improve a problem
+description: Report a mistake, an outdated claim or a missing source in a problem.
+labels: [improvement]
+body:
+  - type: input
+    id: problem
+    attributes: { label: Problem id, description: "The id from the problem's URL, e.g. hubble-tension." }
+    validations: { required: true }
+  - type: textarea
+    id: change
+    attributes: { label: What should change? }
+    validations: { required: true }
+  - type: textarea
+    id: sources
+    attributes: { label: Sources }
