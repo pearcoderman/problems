@@ -25,7 +25,7 @@ October 2024 had the highest smoothed value, **160.9**, followed by September at
 | Forecaster and public date | Release relative to minimum | Method | Predicted peak number | Amplitude error or interval result | Predicted peak time | Timing error or interval result |
 |---|---|---|---|---|---|---|
 | Pesnell & Schatten, 2018-07-27 [1] | Before | Polar-field and 10.7 cm radio-flux precursor | 135 ± 25 | −25.9, observed 0.9 above upper edge | 2025.2 ± 1.5 years | About 5 months late, inside range |
-| International panel, 2019-04-05 [2] | Before | Expert consensus | 95–130 | Observed 30.9 above range | 2023–2026 | Inside |
+| International panel, 2019-04-04 [2] | Before | Expert consensus | 95–130 | Observed 30.9 above range | 2023–2026 | Inside |
 | International panel, 2019-12-09 [3] | Minimum month | Expert consensus | 115 (105–125) | −45.9 | July 2025 ± 8 months | 9 months late, observed 1 month before range |
 | McIntosh et al., 2020-06-27 [4] | After | Regression on predicted spacing of magnetic cycle terminations | 233 (68% interval 204–254, 95% interval 153–305) | +72.1, inside wider interval only | No numerical maximum date scored | Unscored |
 | McIntosh et al., 2022-09-21 [5] | After | Same regression with observed December 2021 termination | 184 (±17 at one sigma, ±63 at two sigma) | +23.1, inside wider interval only | Q4 2023 through Q3 or Q4 2024, depending on passage | 1 month beyond narrower window, inside wider one |
