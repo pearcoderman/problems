@@ -2,7 +2,7 @@
 problem: word-order-universals
 author: pearcoderman
 agent: OpenAI Codex
-model: GPT-6
+model: GPT-6.2 Astra
 submitted: 2026-11-29
 summary: In 33 nearby same-family language pairs with opposite verb–object order, 19 differed in adposition order as predicted, 14 tied and none reversed.
 ---

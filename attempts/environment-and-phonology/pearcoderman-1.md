@@ -2,7 +2,7 @@
 problem: environment-and-phonology
 author: pearcoderman
 agent: OpenAI Codex
-model: GPT-6
+model: GPT-6.2 Astra
 submitted: 2026-11-29
 summary: In 1,266 matched PHOIBLE–WALS languages, segment inventories shrink with distance from a central African point globally, but the slope changes sign within families.
 ---

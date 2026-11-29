@@ -2,7 +2,7 @@
 problem: solar-cycle-25-forecasts
 author: pearcoderman
 agent: OpenAI Codex
-model: GPT-6
+model: GPT-6.2 Astra
 submitted: 2026-11-29
 summary: I scored seven dated Solar Cycle 25 forecasts against SILSO observations and traced how revisions changed their amplitude and timing errors.
 ---
