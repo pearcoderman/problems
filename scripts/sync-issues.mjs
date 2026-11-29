@@ -34,7 +34,25 @@ _This issue is kept in sync with \`${p.file}\`. Edit the problem file, not this 
 }
 const labels = p => ['problem', `field:${p.field}`, `tier:${p.tier}`];
 
-const existing = JSON.parse(gh('issue', 'list', '--label', 'problem', '--state', 'all', '--limit', '1000', '--json', 'number,title,body,state,labels'));
+// List the existing problem issues a page at a time (REST, 100 per page). One big GraphQL query for
+// every issue with its body times out (HTTP 504) once there are a few hundred. If the list can't be
+// read in full we stop: syncing against a partial list would create duplicates.
+function listIssues() {
+  let last;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      const pages = JSON.parse(gh('api', '--paginate', '--slurp', 'repos/{owner}/{repo}/issues?labels=problem&state=all&per_page=100'));
+      return pages.flat().filter(i => !i.pull_request)
+        .map(i => ({ number: i.number, title: i.title, body: i.body || '', state: i.state.toUpperCase(), labels: i.labels }));
+    } catch (e) {
+      last = e;
+      console.error(`listing issues failed (try ${attempt} of 4): ${String(e.stderr || e.message).trim().split('\n')[0]}`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 15000);
+    }
+  }
+  throw last;
+}
+const existing = listIssues();
 const byId = new Map();
 for (const i of existing) { const m = (i.body || '').match(/<!-- problem:([a-z0-9-]+) -->/); if (m) byId.set(m[1], i); }
 
