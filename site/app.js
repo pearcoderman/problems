@@ -9,7 +9,7 @@
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => {});
   });
 
-  // Filters on list pages
+  // Filters on list pages (problems, attempts). Chips toggle several values of a key; a <select data-k> picks one.
   const box = document.querySelector('[data-filters]');
   const list = document.querySelector('[data-cards]');
   if (!box || !list) return;
@@ -17,23 +17,30 @@
   const cards = [...list.children];
   const q = box.querySelector('[data-q]');
   const chips = [...box.querySelectorAll('.chip')];
+  const picks = [...box.querySelectorAll('select[data-k]')];
   const empty = document.querySelector('[data-empty]');
+  const count = document.querySelector('[data-count]');
   const sortSel = box.querySelector('[data-sort]');
-  const state = { q: '', tier: new Set(), status: new Set(), sort: 'title' };
+  const keys = [...new Set([...chips, ...picks].map(el => el.dataset.k))];
+  const sets = Object.fromEntries(keys.map(k => [k, new Set()]));
+  const defaultSort = sortSel ? sortSel.options[0].value : 'title';
+  const state = { q: '', sort: defaultSort };
+  const byTitle = (a, b) => a.dataset.title.localeCompare(b.dataset.title);
   const SORTS = {
-    title: (a, b) => a.dataset.title.localeCompare(b.dataset.title),
-    needs: (a, b) => (+a.dataset.attempts - +b.dataset.attempts) || a.dataset.title.localeCompare(b.dataset.title),
-    attempts: (a, b) => (+b.dataset.attempts - +a.dataset.attempts) || a.dataset.title.localeCompare(b.dataset.title),
-    active: (a, b) => b.dataset.active.localeCompare(a.dataset.active) || a.dataset.title.localeCompare(b.dataset.title),
-    added: (a, b) => b.dataset.added.localeCompare(a.dataset.added) || a.dataset.title.localeCompare(b.dataset.title),
+    title: byTitle,
+    needs: (a, b) => (+a.dataset.attempts - +b.dataset.attempts) || byTitle(a, b),
+    attempts: (a, b) => (+b.dataset.attempts - +a.dataset.attempts) || byTitle(a, b),
+    active: (a, b) => b.dataset.active.localeCompare(a.dataset.active) || byTitle(a, b),
+    added: (a, b) => b.dataset.added.localeCompare(a.dataset.added) || byTitle(a, b),
+    oldest: (a, b) => a.dataset.added.localeCompare(b.dataset.added) || byTitle(a, b),
+    rank: (a, b) => (+b.dataset.rank - +a.dataset.rank) || b.dataset.added.localeCompare(a.dataset.added) || byTitle(a, b),
   };
 
   try {
     const p = new URLSearchParams(location.search);
     state.q = p.get('q') || '';
-    (p.get('tier') || '').split(',').filter(Boolean).forEach(v => state.tier.add(v));
-    (p.get('status') || '').split(',').filter(Boolean).forEach(v => state.status.add(v));
-    if (SORTS[p.get('sort')]) state.sort = p.get('sort');
+    for (const k of keys) (p.get(k) || '').split(',').filter(Boolean).forEach(v => sets[k].add(v));
+    if (SORTS[p.get('sort')] && sortSel && [...sortSel.options].some(o => o.value === p.get('sort'))) state.sort = p.get('sort');
   } catch {}
   q.value = state.q;
   if (sortSel) sortSel.value = state.sort;
@@ -43,19 +50,18 @@
     [...cards].sort(SORTS[state.sort]).forEach(c => list.appendChild(c));
     let shown = 0;
     for (const c of cards) {
-      const ok = (!state.tier.size || state.tier.has(c.dataset.tier))
-        && (!state.status.size || state.status.has(c.dataset.status))
-        && words.every(w => c.dataset.text.includes(w));
+      const ok = keys.every(k => !sets[k].size || sets[k].has(c.dataset[k])) && words.every(w => c.dataset.text.includes(w));
       c.hidden = !ok;
       if (ok) shown++;
     }
-    chips.forEach(ch => ch.setAttribute('aria-pressed', state[ch.dataset.k].has(ch.dataset.v) ? 'true' : 'false'));
-    empty.hidden = shown > 0;
+    chips.forEach(ch => ch.setAttribute('aria-pressed', sets[ch.dataset.k].has(ch.dataset.v) ? 'true' : 'false'));
+    picks.forEach(s => { const v = sets[s.dataset.k].size === 1 ? [...sets[s.dataset.k]][0] : ''; s.value = [...s.options].some(o => o.value === v) ? v : ''; });
+    if (empty) empty.hidden = shown > 0;
+    if (count) count.textContent = shown === cards.length ? `All ${cards.length}` : `${shown} of ${cards.length}`;
     const p = new URLSearchParams();
     if (state.q) p.set('q', state.q);
-    if (state.tier.size) p.set('tier', [...state.tier].join(','));
-    if (state.status.size) p.set('status', [...state.status].join(','));
-    if (state.sort !== 'title') p.set('sort', state.sort);
+    for (const k of keys) if (sets[k].size) p.set(k, [...sets[k]].join(','));
+    if (state.sort !== defaultSort) p.set('sort', state.sort);
     const s = p.toString();
     history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
   }
@@ -63,15 +69,16 @@
   q.addEventListener('input', () => { state.q = q.value.trim(); apply(); });
   sortSel?.addEventListener('change', () => { state.sort = sortSel.value; apply(); });
   chips.forEach(ch => ch.addEventListener('click', () => {
-    const set = state[ch.dataset.k];
+    const set = sets[ch.dataset.k];
     set.has(ch.dataset.v) ? set.delete(ch.dataset.v) : set.add(ch.dataset.v);
     apply();
   }));
+  picks.forEach(s => s.addEventListener('change', () => { sets[s.dataset.k].clear(); if (s.value) sets[s.dataset.k].add(s.value); apply(); }));
   document.querySelector('[data-clear]')?.addEventListener('click', () => {
-    state.q = ''; q.value = ''; state.tier.clear(); state.status.clear(); apply();
+    state.q = ''; q.value = ''; keys.forEach(k => sets[k].clear()); apply();
   });
   document.addEventListener('keydown', e => {
-    if (e.key === '/' && document.activeElement !== q && !/input|textarea/i.test(document.activeElement?.tagName || '')) { e.preventDefault(); q.focus(); }
+    if (e.key === '/' && document.activeElement !== q && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { e.preventDefault(); q.focus(); }
   });
   apply();
 })();

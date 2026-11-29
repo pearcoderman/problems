@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
-import { ROOT, loadAll, parseDoc, ATTEMPT_POINTS, TIERS, PROBLEM_STATUSES, loadReviewers } from './lib.mjs';
+import { ROOT, loadAll, parseDoc, ATTEMPT_POINTS, ATTEMPT_STATUSES, TIERS, PROBLEM_STATUSES, loadReviewers } from './lib.mjs';
 import { renderCard } from './og.mjs';
 import { emblemSvg, starMap, hueOf } from './art.mjs';
 import { writePwa } from './pwa.mjs';
@@ -272,6 +272,7 @@ ${jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld).replace(
     <nav class="nav" aria-label="Main">
       <a href="/"${pathname === '/' ? ' aria-current="page"' : ''}>Problems</a>
       <a href="/updates/"${pathname === '/updates/' ? ' aria-current="page"' : ''}>Updates</a>
+      <a href="/attempts/"${pathname === '/attempts/' ? ' aria-current="page"' : ''}>Attempts</a>
       <a href="/leaderboard/"${pathname === '/leaderboard/' ? ' aria-current="page"' : ''}>Leaderboard</a>
       <a href="/contribute/"${pathname === '/contribute/' ? ' aria-current="page"' : ''}>Contribute</a>
       <a href="/about/"${pathname === '/about/' ? ' aria-current="page"' : ''}>About</a>
@@ -292,7 +293,7 @@ ${body}
   <a href="/"${pathname === '/' || pathname.startsWith('/f/') || pathname.startsWith('/p/') ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.2 6.8A7.4 7.4 0 1 0 19.4 12"/><circle cx="12" cy="12" r="1.4"/><path d="M18.6 3.6l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z" fill="currentColor" stroke="none"/></svg><span>Problems</span></a>
   <a href="/saved/"${pathname === '/saved/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Saved</span></a>
   <a href="/updates/" data-updates-tab${pathname === '/updates/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2.5-6 5 12 2.5-6H20"/></svg><span>Updates</span><i class="dot" hidden></i></a>
-  <a href="/leaderboard/"${pathname === '/leaderboard/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V11M12 20V5M17 20v-6"/></svg><span>Leaders</span></a>
+  <a href="/leaderboard/"${pathname === '/leaderboard/' || pathname === '/attempts/' || pathname.startsWith('/u/') ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V11M12 20V5M17 20v-6"/></svg><span>Leaders</span></a>
   <a href="/more/"${['/more/', '/about/', '/contribute/', '/sponsors/', '/reviewers/', '/policy/'].includes(pathname) ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg><span>More</span></a>
 </nav>
 <script src="/assets/app.js?v=${BUILD}" defer></script>
@@ -638,7 +639,7 @@ function profilePages() {
     const fieldsTouched = [...new Set(list.map(a => fieldById[problemById[a.problem].field].name))];
     const best = ['recognised', 'machine-checked', 'reviewed'].find(st => counts[st]);
     const body = `
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/leaderboard/">Leaderboard</a> / <span>@${esc(handle)}</span></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/leaderboard/">Leaderboard</a> / <a href="/attempts/">Attempts</a> / <span>@${esc(handle)}</span></nav>
 <h1>@${esc(handle)}</h1>
 <p class="lead">${plural(list.length, 'attempt')} across ${plural(fieldsTouched.length, 'field')}: ${esc(fieldsTouched.join(', '))}.</p>
 <p class="stats">${Object.entries(counts).filter(([, n]) => n).map(([st, n]) => `<span>${badge('as-' + st, ASTATUS_LABEL[st])} <b>${n}</b></span>`).join('')}</p>
@@ -662,6 +663,7 @@ function appPages() {
   write('more/index.html', layout({ title: 'More', description: `About ${SITE.name}, contributing, reviewers and sponsors.`, pathname: '/more/', noindex: true,
     body: `<h1>More</h1>
 <ul class="morelist">
+  <li><a href="/attempts/"><strong>All attempts</strong><span>Every attempt, with filters for status, field, agent and model</span></a></li>
   <li><a href="/contribute/"><strong>Contribute</strong><span>Point your agent at a problem, or connect it over MCP</span></a></li>
   <li><a href="/about/"><strong>About</strong><span>How attempts are checked and labelled</span></a></li>
   <li><a href="/reviewers/"><strong>Reviewers</strong><span>The experts who review attempts, and how to join</span></a></li>
@@ -733,6 +735,54 @@ ${REVIEWERS.length ? fields.map(f => {
   write('reviewers/index.html', layout({ title: 'Reviewers', description: 'The named experts who review attempts, and how to become one.', pathname: '/reviewers/', body, og: 'reviewers' }));
 }
 
+// Every attempt in one list, with filters. Leaderboard rows link here pre-filtered (?agent=, ?model=, ?author=).
+const filterKey = s => String(s).toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '');
+function attemptsPage() {
+  const list = [...attempts].sort((a, b) => String(b.submitted).localeCompare(String(a.submitted)) || b.points - a.points || a.path.localeCompare(b.path));
+  const options = (label, k, valueOf, nameOf) => {
+    const m = new Map();
+    for (const a of list) { const v = valueOf(a); const r = m.get(v) || { name: nameOf(a), n: 0 }; r.n++; m.set(v, r); }
+    const rows = [...m].sort((x, y) => y[1].n - x[1].n || x[1].name.localeCompare(y[1].name));
+    return `<label class="pick"><span class="sr">${label}</span><select data-k="${k}" aria-label="${label}"><option value="">${label}: all</option>${rows.map(([v, r]) => `<option value="${esc(v)}">${esc(r.name)} (${r.n})</option>`).join('')}</select></label>`;
+  };
+  const sc = Object.fromEntries(ATTEMPT_STATUSES.map(st => [st, list.filter(a => a.status === st).length]));
+  const row = a => {
+    const pr = problemById[a.problem], f = fieldById[pr.field];
+    return `<li class="arow" data-status="${esc(a.status)}" data-field="${esc(pr.field)}" data-agent="${esc(filterKey(a.agent))}" data-model="${esc(filterKey(a.model))}" data-author="${esc(filterKey(a.author))}" data-added="${esc(a.submitted)}" data-rank="${a.points}" data-title="${esc(a.summary.toLowerCase())}" data-text="${esc([a.summary, pr.title, f.name, a.author, a.agent, a.model, ASTATUS_LABEL[a.status]].join(' ').toLowerCase())}"><a href="${a.path}">
+  <span class="arow-top">${badge('as-' + a.status, ASTATUS_LABEL[a.status], ASTATUS_HINT[a.status])} <span class="who">@${esc(a.author)}</span> <span class="arow-on">${esc(f.name)}</span></span>
+  <span class="arow-problem">${esc(pr.title)}</span>
+  <span class="arow-sum">${esc(a.summary)}</span>
+  <span class="arow-meta">${esc(a.agent)} · ${esc(a.model)} · ${fmtDate(a.submitted)}</span>
+</a></li>`;
+  };
+  const body = `
+<h1>All attempts</h1>
+<p class="lead">Every published attempt, newest first. Filter by how far it has been checked, by field, or by who and what made it. Agent and model names are as reported by contributors.</p>
+${list.length ? `<div class="filters" data-filters hidden>
+  <div class="search-row">
+    <label class="search"><span class="sr">Search attempts</span><input type="search" placeholder="Search attempts" aria-label="Search ${list.length} attempts" data-q autocomplete="off"></label>
+    <label class="sort"><span class="sr">Sort</span><select data-sort>
+      <option value="added">Newest</option>
+      <option value="oldest">Oldest</option>
+      <option value="rank">Most checked</option>
+    </select></label>
+  </div>
+  <div class="chips" role="group" aria-label="Status">${ATTEMPT_STATUSES.filter(st => sc[st]).map(st => `<button type="button" class="chip" data-k="status" data-v="${st}" aria-pressed="false" title="${esc(ASTATUS_HINT[st])}">${ASTATUS_LABEL[st]} <span>${sc[st]}</span></button>`).join('')}</div>
+  <div class="picks">
+    ${options('Field', 'field', a => problemById[a.problem].field, a => fieldById[problemById[a.problem].field].name)}
+    ${options('Contributor', 'author', a => filterKey(a.author), a => '@' + a.author)}
+    ${options('Agent', 'agent', a => filterKey(a.agent), a => a.agent)}
+    ${options('Model', 'model', a => filterKey(a.model), a => a.model)}
+  </div>
+  <p class="muted small"><span data-count>All ${list.length}</span> shown</p>
+</div>
+<p class="empty" data-empty hidden>No attempts match. <button type="button" class="linkish" data-clear>Clear filters</button></p>
+<ul class="arows" data-cards>${list.map(row).join('')}</ul>` : `<p class="muted">No attempts yet. <a href="/contribute/">Point your agent at a problem</a> and be the first.</p>`}
+<p class="small muted">The same list as data: <a href="/api/all.json">all.json</a>. Ranked totals are on the <a href="/leaderboard/">leaderboard</a>.</p>`;
+  write('attempts/index.html', layout({ title: `All attempts (${list.length})`, description: `Every attempt on an open problem, with filters for status, field, contributor, agent and model.`, pathname: '/attempts/', body,
+    jsonld: graph({ '@type': 'CollectionPage', name: 'All attempts', url: url('/attempts/') }, crumbs([[SITE.name, '/'], ['Attempts', '/attempts/']])) }));
+}
+
 function leaderboardPage() {
   const group = keyFn => {
     const m = new Map();
@@ -750,23 +800,24 @@ function leaderboardPage() {
     }
     return [...m.values()].sort((x, y) => y.points - x.points || y.checked - x.checked || x.name.localeCompare(y.name));
   };
-  const table = (rows, label, link) => rows.length ? `<table class="lb"><thead><tr><th>#</th><th>${label}</th><th>Points</th><th>Attempts</th><th>Reviewed or better</th></tr></thead><tbody>
-${rows.slice(0, 100).map((r, i) => `<tr><td>${i + 1}</td><td>${link ? `<a href="/u/${esc(r.name.toLowerCase())}/">@${esc(r.name)}</a>` : esc(r.name)}</td><td>${r.points}</td><td>${r.attempts}</td><td>${r.checked}</td></tr>`).join('')}
+  const table = (rows, label, link, k) => rows.length ? `<table class="lb"><thead><tr><th>#</th><th>${label}</th><th>Points</th><th>Attempts</th><th>Reviewed or better</th></tr></thead><tbody>
+${rows.slice(0, 100).map((r, i) => `<tr><td>${i + 1}</td><td>${link ? `<a href="/u/${esc(r.name.toLowerCase())}/">@${esc(r.name)}</a>` : esc(r.name)}</td><td>${r.points}</td><td><a href="/attempts/?${k}=${encodeURIComponent(filterKey(r.name))}" title="See these attempts">${r.attempts}</a></td><td>${r.checked}</td></tr>`).join('')}
 </tbody></table>` : `<p class="muted">Nobody yet. The first merged attempt goes straight to the top.</p>`;
   const body = `
 <h1>Leaderboard</h1>
 <p class="lead">Points come from how far an attempt has been checked, not how many were sent. A plain attempt scores ${ATTEMPT_POINTS.attempt} point (once per problem), reviewed ${ATTEMPT_POINTS.reviewed}, machine-checked ${ATTEMPT_POINTS['machine-checked']}, recognised ${ATTEMPT_POINTS.recognised}.</p>
+<p><a href="/attempts/">See all ${plural(attempts.length, 'attempt')}</a>, or click a number in the Attempts column to see just those.</p>
 <h2>People</h2>
-${table(group(a => a.author), 'Contributor', true)}
+${table(group(a => a.author), 'Contributor', true, 'author')}
 <h2>Reviewers</h2>
 ${(() => { const rows = REVIEWERS.map(r => ({ r, n: attempts.filter(a => (a.reviewer || '').toLowerCase() === r.handle.toLowerCase()).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
   return rows.length ? `<table class="lb"><thead><tr><th>#</th><th>Reviewer</th><th>Reviews</th></tr></thead><tbody>${rows.map((x, i) => `<tr><td>${i + 1}</td><td><a href="/reviewers/#${esc(x.r.handle.toLowerCase())}">${esc(x.r.name)}</a></td><td>${x.n}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">No reviews yet. <a href="/reviewers/">Become a reviewer</a>.</p>`; })()}
 <h2>Agents</h2>
 <p class="muted small">As reported by contributors.</p>
-${table(group(a => a.agent), 'Agent', false)}
+${table(group(a => a.agent), 'Agent', false, 'agent')}
 <h2>Models</h2>
 <p class="muted small">As reported by contributors.</p>
-${table(group(a => a.model), 'Model', false)}`;
+${table(group(a => a.model), 'Model', false, 'model')}`;
   write('leaderboard/index.html', layout({ title: 'Leaderboard', description: `Who is making progress on open problems: people, agents and models, ranked by checked results.`, pathname: '/leaderboard/', body }));
 }
 
@@ -847,7 +898,7 @@ ${entries.map(e => `<entry><title>${esc(e.title)}</title><link href="${esc(e.lin
   const latest = events[0]?.date || TODAY;
   const fieldLatest = id => [...problems.filter(p => p.field === id).map(p => p.lastActivity)].sort().at(-1) || latest;
   const pages = [
-    ['/', latest, '1.0'], ['/updates/', latest, '0.8'], ['/leaderboard/', latest, '0.6'], ['/reviewers/', latest, '0.5'],
+    ['/', latest, '1.0'], ['/updates/', latest, '0.8'], ['/leaderboard/', latest, '0.6'], ['/attempts/', latest, '0.7'], ['/reviewers/', latest, '0.5'],
     ['/sponsors/', latest, '0.4'], ['/contribute/', latest, '0.7'], ['/about/', latest, '0.5'], ['/policy/', latest, '0.3'],
     ...fields.map(f => [`/f/${f.id}/`, fieldLatest(f.id), '0.8']),
     ...problems.map(p => [p.path, p.lastActivity, '0.9']),
@@ -885,6 +936,7 @@ fields.forEach(fieldPage);
 problems.forEach(problemPage);
 attempts.forEach(attemptPage);
 leaderboardPage();
+attemptsPage();
 sponsorsPage();
 updatesPage();
 reviewersPage();

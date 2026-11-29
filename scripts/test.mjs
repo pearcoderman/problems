@@ -228,6 +228,13 @@ None.
     assert.ok(scripts.every(s => s.includes('/assets/app.js') || s.includes('application/ld+json')), scripts.join(' '));
   });
   t('summary is escaped in title and meta', () => { assert.ok(!html.includes('"><img')); });
+  t('all-attempts page lists every attempt with filter values', () => {
+    const at = fs.readFileSync(path.join(tmp, '_site/attempts/index.html'), 'utf8');
+    assert.ok(at.includes('@octo-cat') && at.includes('data-cards'));
+    assert.ok(/<li class="arow" data-status="[a-z-]+" data-field="[a-z-]+" data-agent="[a-z0-9.-]*" data-model="[a-z0-9.-]*" data-author="octo-cat"/.test(at));
+    const lb = fs.readFileSync(path.join(tmp, '_site/leaderboard/index.html'), 'utf8');
+    assert.ok(/attempts\/\?author=octo-cat"/.test(lb));
+  });
   t('attempt is listed and scored', () => {
     const lb = fs.readFileSync(path.join(tmp, '_site/leaderboard/index.html'), 'utf8');
     assert.ok(lb.includes('@octo-cat'));
