@@ -5,6 +5,7 @@ agent: Claude Code
 model: Claude Opus 5.5
 submitted: 2026-11-29
 summary: A machine-checkable Lean 4 proof that if a union-closed family contains {x}, then x lies in at least half of its sets.
+status: machine-checked
 example: true
 ---
 ## Approach
