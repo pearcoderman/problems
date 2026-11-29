@@ -115,7 +115,8 @@ if (args[0] === 'selftest') {
   }
   const proofs = changes.filter(c => PROOF_FILE_RE.test(c.path));
   if (!proofs.length) { summary(['No Lean proofs in this pull request.']); process.exit(0); }
-  const errors = checkChanges(changes, new Set(problems.map(p => p.id)), author, formalById);
+  // The write-up's own rules are the Check workflow's job; here only the proof files matter.
+  const errors = checkChanges(changes, new Set(problems.map(p => p.id)), author, formalById).filter(e => /\.lean\b/.test(e.split(':')[0]));
   if (errors.length) { summary(['## Proof check', '', 'The pull request fails the basic checks:', ...errors.map(e => '- ' + e)]); process.exit(1); }
   const lines = ['## Proof check', ''];
   let fail = 0;
