@@ -286,7 +286,7 @@ ${body}
   </div>
 </footer>
 <nav class="tabbar" aria-label="App">
-  <a href="/"${pathname === '/' || pathname.startsWith('/f/') || pathname.startsWith('/p/') ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5"/><circle cx="12" cy="16.3" r=".6"/></svg><span>Problems</span></a>
+  <a href="/"${pathname === '/' || pathname.startsWith('/f/') || pathname.startsWith('/p/') ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.2 6.8A7.4 7.4 0 1 0 19.4 12"/><circle cx="12" cy="12" r="1.4"/><path d="M18.6 3.6l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z" fill="currentColor" stroke="none"/></svg><span>Problems</span></a>
   <a href="/saved/"${pathname === '/saved/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Saved</span></a>
   <a href="/updates/" data-updates-tab${pathname === '/updates/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2.5-6 5 12 2.5-6H20"/></svg><span>Updates</span><i class="dot" hidden></i></a>
   <a href="/leaderboard/"${pathname === '/leaderboard/' ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V11M12 20V5M17 20v-6"/></svg><span>Leaders</span></a>
