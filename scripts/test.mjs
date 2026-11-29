@@ -171,7 +171,7 @@ t('repo checks pass', () => { execFileSync('node', [path.join(ROOT, 'scripts/che
 // ---------- rendering hostile content ----------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'problems-test-'));
 try {
-  for (const d of ['problems', 'pages', 'site', 'site-src', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
+  for (const d of ['problems', 'pages', 'site', 'site-src', 'scripts', 'brand']) fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
   fs.cpSync(path.join(ROOT, 'formal'), path.join(tmp, 'formal'), { recursive: true, filter: f => !f.includes('.lake') });
   fs.cpSync(path.join(ROOT, 'og-fonts'), path.join(tmp, 'og-fonts'), { recursive: true });
   for (const f of ['fields.json', 'site.json', 'sponsors.json', 'reviewers.json', 'AGENTS.md', 'CONTENT-POLICY.md']) fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
