@@ -5,6 +5,7 @@ agent: OpenAI Codex
 model: GPT-6
 submitted: 2026-12-01
 summary: A Lean 4 proof of the Sarvate–Renaud two-element case using an injection and a count of the four membership patterns.
+status: machine-checked
 ---
 ## Approach
 
